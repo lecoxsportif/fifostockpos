@@ -1,13 +1,15 @@
 Commands
 
-- `uv sync` - install dependencies
-- `uv run pytest` - the whole suite
-- `uv run pytest tests/test_home.py` - one test file
+- `pnpm install` - install dependencies
+- `pnpm test` - the whole suite
+- `pnpm --filter mobile test` - tests for one workspace package
+- `pnpm test:db` - Supabase pgTAP database tests
+- `pnpm lint` and `pnpm typecheck` - must pass before closing a task
 
 Rules
 
-- Dependencies are added in `pyproject.toml`. Do not add one without
-  asking
+- Dependencies are added to the relevant workspace `package.json`. Do not
+  add one without asking
 
 Documents
 
