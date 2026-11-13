@@ -6,7 +6,7 @@ Shop inventory and point-of-sale system with FIFO batch costing. See `_docs/` fo
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 24 (the version in `.nvmrc`); the minimum is 22.13. Run `nvm use` or `fnm use`, or install the version from `.nvmrc` yourself (nvm-windows does not read `.nvmrc`). `pnpm install` fails on an unsupported Node
 - [pnpm](https://pnpm.io/installation) 10 (pinned in `package.json`)
 - [Docker](https://docs.docker.com/get-docker/), needed only for the database tests
 - [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started), installed globally (it is not a project dependency)
@@ -46,11 +46,11 @@ pnpm --filter mobile start      # start the Expo dev server
 
 Running the app on an Android emulator or device needs a dev build. See #85 for the steps.
 
-Expo SDK 58 requires Node 22.13 or newer (see #83), so use a recent Node for the mobile app.
+Expo SDK 58 needs a supported Node version, see the Node.js line under Requirements.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on Node 20, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps.
+`.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on the Node version in `.nvmrc`, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps.
 
 ## Layout
 
