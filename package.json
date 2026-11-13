@@ -4,9 +4,9 @@
   "version": "0.0.0",
   "packageManager": "pnpm@10.0.0",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run && pnpm --filter mobile test",
     "lint": "eslint . && prettier --check .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && pnpm --filter mobile exec tsc --noEmit",
     "test:db": "supabase test db",
     "format": "prettier --write ."
   },

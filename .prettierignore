@@ -1,6 +1,9 @@
 node_modules
 dist
 .expo
+android
+ios
+web-build
 pnpm-lock.yaml
 _docs
 CLAUDE.md

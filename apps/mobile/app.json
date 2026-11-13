@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "FIFO Stock & POS",
+    "slug": "fifostockpos",
+    "version": "0.0.0",
+    "scheme": "fifostockpos",
+    "orientation": "portrait",
+    "plugins": ["expo-router"],
+    "android": { "package": "com.fifostockpos.mobile" }
+  }
+}

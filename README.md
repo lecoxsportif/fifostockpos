@@ -15,7 +15,7 @@ Shop inventory and point-of-sale system with FIFO batch costing. See `_docs/` fo
 
 ```sh
 pnpm install
-pnpm test        # run the test suite (Vitest)
+pnpm test        # run the test suite (Vitest, then the mobile Jest tests)
 pnpm lint        # ESLint and Prettier check
 pnpm typecheck   # TypeScript
 pnpm format      # auto-format with Prettier
@@ -34,11 +34,26 @@ supabase stop       # stop the stack
 
 If `pnpm test:db` fails with a Docker or connection error, start Docker and run `supabase start`, then try again.
 
+## Mobile app
+
+The mobile app lives in `apps/mobile` (Expo, expo-router, TypeScript).
+
+```sh
+pnpm install                    # install dependencies for all workspaces
+pnpm --filter mobile test       # mobile tests (Jest and React Native Testing Library)
+pnpm --filter mobile start      # start the Expo dev server
+```
+
+Running the app on an Android emulator or device needs a dev build. See #85 for the steps.
+
+Expo SDK 58 requires Node 22.13 or newer (see #83), so use a recent Node for the mobile app.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on Node 20, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps.
 
 ## Layout
 
-- `apps/` - applications (empty for now)
+- `apps/mobile` - Expo (React Native) mobile app
+- `apps/` - other applications will be added here
 - `packages/` - shared packages (empty for now)
