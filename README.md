@@ -48,6 +48,23 @@ Running the app on an Android emulator or device needs a dev build. See #85 for 
 
 Expo SDK 58 needs a supported Node version, see the Node.js line under Requirements.
 
+## Editor setup
+
+The repo configures editors through `.editorconfig` and Prettier (config in `.prettierrc.json`), so new files are saved with the right style from the start. Most editors need a plugin or a setting to honour them.
+
+Settings from the repo:
+
+- `.editorconfig`: LF line endings, UTF-8, a final newline, 2-space indent, and trimmed trailing whitespace (not in `.md` files)
+- `.prettierrc.json`: double quotes, trailing commas and LF line endings
+
+Editors:
+
+- VS Code: install the [EditorConfig](https://marketplace.visualstudio.com/items?itemName=EditorConfig.EditorConfig) and [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) extensions
+- JetBrains IDEs: read `.editorconfig` natively. Enable Prettier in Settings > Languages & Frameworks > JavaScript > Prettier
+- Vim and Neovim: Vim needs an [EditorConfig plugin](https://github.com/editorconfig/editorconfig-vim). Neovim 0.9 and later reads `.editorconfig` natively
+
+If a file is saved with the wrong settings, `pnpm format` fixes it and `pnpm lint` reports it.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on a Node matrix, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps on each entry. The matrix is `22.13.0` (lower bound of `engines`), the version in `.nvmrc` (the pinned version, shown as `check (.nvmrc)`) and `26` (the `>=26` branch of `engines`). Only the `.nvmrc` entry follows `.nvmrc`; the other two follow `engines` in the root `package.json`. The jobs run independently, so one failing Node version does not cancel the others.
