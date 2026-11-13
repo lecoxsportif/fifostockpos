@@ -50,7 +50,7 @@ Expo SDK 58 needs a supported Node version, see the Node.js line under Requireme
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on the Node version in `.nvmrc`, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps.
+`.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on a Node matrix, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps on each entry. The matrix is `22.13.0` (lower bound of `engines`), the version in `.nvmrc` (the pinned version, shown as `check (.nvmrc)`) and `26` (the `>=26` branch of `engines`). Only the `.nvmrc` entry follows `.nvmrc`; the other two follow `engines` in the root `package.json`. The jobs run independently, so one failing Node version does not cancel the others.
 
 ## Layout
 

@@ -6,7 +6,21 @@ on:
 
 jobs:
   check:
+    name: check (${{ matrix.label }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Must follow the lower bound of "engines" in the root package.json
+          - label: "22.13.0"
+            node-version: "22.13.0"
+          # Pinned version: read from .nvmrc, do not write the number here
+          - label: ".nvmrc"
+            node-version-file: .nvmrc
+          # Must follow the open-ended ">=" branch of "engines" in the root package.json
+          - label: "26"
+            node-version: "26"
     steps:
       - uses: actions/checkout@v4
 
@@ -15,8 +29,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ matrix.node-version }}
+          node-version-file: ${{ matrix.node-version-file }}
           cache: pnpm
+
+      - name: Node version
+        run: node --version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
