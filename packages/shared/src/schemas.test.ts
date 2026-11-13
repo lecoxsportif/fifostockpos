@@ -1,0 +1,542 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { ZodType } from "zod";
+import {
+  InventoryBatchSchema,
+  ItemSchema,
+  PaymentMethodSchema,
+  PesewasSchema,
+  PositiveQuantitySchema,
+  PurchaseSubmissionSchema,
+  QuantitySchema,
+  RefundSchema,
+  RoleSchema,
+  SaleLineSchema,
+  SaleSchema,
+  ShiftSchema,
+  makolaUnitCost,
+  type Shift,
+} from "./index";
+
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** Field paths (dot-joined) that failed; empty array if parsing succeeded. */
+function failedFields(schema: ZodType, input: unknown): string[] {
+  const r = schema.safeParse(input);
+  return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+}
+
+describe("enums", () => {
+  it("Role accepts only admin, buyer, cashier", () => {
+    for (const v of ["admin", "buyer", "cashier"]) {
+      expect(RoleSchema.safeParse(v).success).toBe(true);
+    }
+    for (const v of ["Admin", "BUYER", "owner", "", 1, null]) {
+      expect(RoleSchema.safeParse(v).success).toBe(false);
+    }
+  });
+
+  it("PaymentMethod accepts only cash, card, mobile_money", () => {
+    for (const v of ["cash", "card", "mobile_money"]) {
+      expect(PaymentMethodSchema.safeParse(v).success).toBe(true);
+    }
+    for (const v of ["Cash", "CARD", "mobile-money", "momo", ""]) {
+      expect(PaymentMethodSchema.safeParse(v).success).toBe(false);
+    }
+  });
+});
+
+describe("money and quantities", () => {
+  it("money is a non-negative integer number of pesewas", () => {
+    expect(PesewasSchema.parse(1250)).toBe(1250);
+    expect(PesewasSchema.parse(0)).toBe(0);
+    for (const v of [12.5, "1250", NaN, Infinity, -1, -1250]) {
+      expect(PesewasSchema.safeParse(v).success).toBe(false);
+    }
+  });
+
+  it("money above MAX_SAFE_INTEGER is rejected", () => {
+    expect(PesewasSchema.parse(Number.MAX_SAFE_INTEGER)).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    expect(PesewasSchema.safeParse(Number.MAX_SAFE_INTEGER + 1).success).toBe(
+      false,
+    );
+    expect(PesewasSchema.safeParse(2 ** 60).success).toBe(false);
+  });
+
+  it("purchased/sold/refunded quantities are integers of at least 1", () => {
+    expect(PositiveQuantitySchema.parse(1)).toBe(1);
+    for (const v of [0, -1, 1.5, "2", NaN]) {
+      expect(PositiveQuantitySchema.safeParse(v).success).toBe(false);
+    }
+    expect(
+      PositiveQuantitySchema.safeParse(Number.MAX_SAFE_INTEGER + 1).success,
+    ).toBe(false);
+  });
+
+  it("remaining quantity may be 0 but not negative or fractional", () => {
+    expect(QuantitySchema.parse(0)).toBe(0);
+    for (const v of [-1, 1.5]) {
+      expect(QuantitySchema.safeParse(v).success).toBe(false);
+    }
+    expect(QuantitySchema.safeParse(Number.MAX_SAFE_INTEGER + 1).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("Item", () => {
+  const valid = {
+    id: id(1),
+    name: "Sardines",
+    barcode: "6001234567890",
+    unit: "400g tin",
+    reorderThreshold: 10,
+    targetStock: 50,
+    active: true,
+  };
+
+  it("accepts a valid item, with or without barcode", () => {
+    expect(ItemSchema.safeParse(valid).success).toBe(true);
+    const { barcode: _barcode, ...noBarcode } = valid;
+    void _barcode;
+    expect(ItemSchema.safeParse(noBarcode).success).toBe(true);
+  });
+
+  it("rejects blank name, empty barcode and blank unit", () => {
+    expect(failedFields(ItemSchema, { ...valid, name: "   " })).toEqual([
+      "name",
+    ]);
+    expect(failedFields(ItemSchema, { ...valid, name: undefined })).toEqual([
+      "name",
+    ]);
+    expect(failedFields(ItemSchema, { ...valid, barcode: "" })).toEqual([
+      "barcode",
+    ]);
+    expect(failedFields(ItemSchema, { ...valid, unit: " " })).toEqual(["unit"]);
+    expect(failedFields(ItemSchema, { ...valid, unit: undefined })).toEqual([
+      "unit",
+    ]);
+  });
+
+  it("rejects negative or fractional thresholds and non-boolean active", () => {
+    expect(
+      failedFields(ItemSchema, { ...valid, reorderThreshold: -1 }),
+    ).toEqual(["reorderThreshold"]);
+    expect(failedFields(ItemSchema, { ...valid, targetStock: 1.5 })).toEqual([
+      "targetStock",
+    ]);
+    expect(failedFields(ItemSchema, { ...valid, active: "yes" })).toEqual([
+      "active",
+    ]);
+  });
+
+  it("rejects target stock below reorder threshold, allows equal", () => {
+    expect(
+      failedFields(ItemSchema, {
+        ...valid,
+        reorderThreshold: 20,
+        targetStock: 19,
+      }),
+    ).toEqual(["targetStock"]);
+    expect(
+      ItemSchema.safeParse({ ...valid, reorderThreshold: 20, targetStock: 20 })
+        .success,
+    ).toBe(true);
+  });
+});
+
+describe("PurchaseSubmission", () => {
+  const melchior = {
+    id: id(2),
+    mode: "melchior",
+    status: "pending",
+    itemId: id(1),
+    buyerId: id(3),
+    quantity: 4,
+    unitCost: 500,
+    capturedAt: "2026-11-13T09:30:00Z",
+    gpsLatitude: 5.6037,
+    gpsLongitude: -0.187,
+  };
+  const makola = {
+    ...melchior,
+    mode: "makola",
+    totalPaid: 2000,
+    photoPath: "receipts/abc.jpg",
+  };
+  const S = PurchaseSubmissionSchema;
+
+  it("accepts valid melchior (no totalPaid or photo) and makola entries", () => {
+    expect(S.safeParse(melchior).success).toBe(true);
+    expect(S.safeParse(makola).success).toBe(true);
+    expect(S.safeParse({ ...melchior, status: "approved" }).success).toBe(true);
+  });
+
+  it("rejects bad mode and status", () => {
+    expect(failedFields(S, { ...melchior, mode: "online" })).toEqual(["mode"]);
+    expect(failedFields(S, { ...melchior, status: "done" })).toEqual([
+      "status",
+    ]);
+  });
+
+  it("rejects non-UUID id", () => {
+    expect(failedFields(S, { ...melchior, id: "123" })).toEqual(["id"]);
+  });
+
+  it("makola requires totalPaid and photoPath", () => {
+    expect(failedFields(S, { ...makola, totalPaid: undefined })).toEqual([
+      "totalPaid",
+    ]);
+    expect(failedFields(S, { ...makola, photoPath: undefined })).toEqual([
+      "photoPath",
+    ]);
+    expect(failedFields(S, { ...makola, photoPath: "" })).toEqual([
+      "photoPath",
+    ]);
+  });
+
+  it("rejected requires a reason", () => {
+    const rejected = { ...melchior, status: "rejected" };
+    expect(failedFields(S, rejected)).toEqual(["rejectionReason"]);
+    expect(failedFields(S, { ...rejected, rejectionReason: "  " })).toEqual([
+      "rejectionReason",
+    ]);
+    expect(
+      S.safeParse({ ...rejected, rejectionReason: "Price too high" }).success,
+    ).toBe(true);
+  });
+
+  it("capture time must be an ISO timestamp", () => {
+    expect(failedFields(S, { ...melchior, capturedAt: "13/11/2026" })).toEqual([
+      "capturedAt",
+    ]);
+    expect(
+      S.safeParse({ ...melchior, capturedAt: "2026-11-13T09:30:00+00:00" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("GPS latitude is -90..90 and longitude -180..180", () => {
+    expect(failedFields(S, { ...melchior, gpsLatitude: 90.1 })).toEqual([
+      "gpsLatitude",
+    ]);
+    expect(failedFields(S, { ...melchior, gpsLatitude: -90.1 })).toEqual([
+      "gpsLatitude",
+    ]);
+    expect(failedFields(S, { ...melchior, gpsLongitude: 180.1 })).toEqual([
+      "gpsLongitude",
+    ]);
+    expect(failedFields(S, { ...melchior, gpsLongitude: -180.1 })).toEqual([
+      "gpsLongitude",
+    ]);
+    expect(
+      S.safeParse({ ...melchior, gpsLatitude: -90, gpsLongitude: 180 }).success,
+    ).toBe(true);
+  });
+
+  it("makola unit cost must equal totalPaid / quantity rounded half up", () => {
+    // exact
+    expect(
+      S.safeParse({ ...makola, totalPaid: 2000, quantity: 4, unitCost: 500 })
+        .success,
+    ).toBe(true);
+    // 1000 / 3 = 333.33 -> 333
+    expect(
+      S.safeParse({ ...makola, totalPaid: 1000, quantity: 3, unitCost: 333 })
+        .success,
+    ).toBe(true);
+    expect(
+      failedFields(S, {
+        ...makola,
+        totalPaid: 1000,
+        quantity: 3,
+        unitCost: 334,
+      }),
+    ).toEqual(["unitCost"]);
+    // 2000 / 3 = 666.67 -> 667
+    expect(
+      S.safeParse({ ...makola, totalPaid: 2000, quantity: 3, unitCost: 667 })
+        .success,
+    ).toBe(true);
+    // 10 / 4 = 2.5 exactly -> half rounds UP to 3
+    expect(
+      S.safeParse({ ...makola, totalPaid: 10, quantity: 4, unitCost: 3 })
+        .success,
+    ).toBe(true);
+    expect(
+      failedFields(S, { ...makola, totalPaid: 10, quantity: 4, unitCost: 2 }),
+    ).toEqual(["unitCost"]);
+  });
+
+  it("makolaUnitCost rounds half up with exact integers", () => {
+    expect(makolaUnitCost(10, 4)).toBe(3);
+    expect(makolaUnitCost(9, 4)).toBe(2);
+    expect(makolaUnitCost(1, 3)).toBe(0);
+    expect(makolaUnitCost(2, 3)).toBe(1);
+    expect(makolaUnitCost(Number.MAX_SAFE_INTEGER, 1)).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("melchior unit cost is not checked against totalPaid", () => {
+    expect(S.safeParse({ ...melchior, unitCost: 123 }).success).toBe(true);
+  });
+});
+
+describe("InventoryBatch", () => {
+  const valid = {
+    id: id(4),
+    itemId: id(1),
+    sourceSubmissionId: id(2),
+    costPrice: 500,
+    sellingPrice: 650,
+    quantityPurchased: 10,
+    quantityRemaining: 10,
+    status: "active",
+    approvedAt: "2026-11-13T10:00:00Z",
+  };
+  const S = InventoryBatchSchema;
+
+  it("accepts active, queued and depleted batches in a valid state", () => {
+    expect(S.safeParse(valid).success).toBe(true);
+    expect(S.safeParse({ ...valid, status: "queued" }).success).toBe(true);
+    expect(
+      S.safeParse({ ...valid, status: "depleted", quantityRemaining: 0 })
+        .success,
+    ).toBe(true);
+    expect(S.safeParse({ ...valid, quantityRemaining: 3 }).success).toBe(true);
+  });
+
+  it("rejects unknown status", () => {
+    expect(failedFields(S, { ...valid, status: "open" })).toEqual(["status"]);
+  });
+
+  it("rejects remaining greater than purchased", () => {
+    expect(failedFields(S, { ...valid, quantityRemaining: 11 })).toEqual([
+      "quantityRemaining",
+    ]);
+  });
+
+  it("depleted must have remaining 0", () => {
+    expect(
+      failedFields(S, { ...valid, status: "depleted", quantityRemaining: 1 }),
+    ).toEqual(["quantityRemaining"]);
+  });
+
+  it("active or queued must have remaining above 0", () => {
+    expect(failedFields(S, { ...valid, quantityRemaining: 0 })).toEqual([
+      "quantityRemaining",
+    ]);
+    expect(
+      failedFields(S, { ...valid, status: "queued", quantityRemaining: 0 }),
+    ).toEqual(["quantityRemaining"]);
+  });
+
+  it("money and purchased quantity follow the base rules", () => {
+    expect(failedFields(S, { ...valid, costPrice: 5.5 })).toEqual([
+      "costPrice",
+    ]);
+    expect(failedFields(S, { ...valid, sellingPrice: -1 })).toEqual([
+      "sellingPrice",
+    ]);
+    expect(
+      failedFields(S, {
+        ...valid,
+        quantityPurchased: 0,
+        quantityRemaining: 0,
+        status: "depleted",
+      }),
+    ).toEqual(["quantityPurchased"]);
+  });
+});
+
+describe("SaleLine", () => {
+  const valid = {
+    id: id(5),
+    saleId: id(6),
+    itemId: id(1),
+    quantity: 2,
+    chargedUnitPrice: 650,
+  };
+
+  it("accepts a valid line", () => {
+    expect(SaleLineSchema.parse(valid).chargedUnitPrice).toBe(650);
+  });
+
+  it("rejects bad ids, quantity and price", () => {
+    expect(failedFields(SaleLineSchema, { ...valid, id: "x" })).toEqual(["id"]);
+    expect(failedFields(SaleLineSchema, { ...valid, saleId: "x" })).toEqual([
+      "saleId",
+    ]);
+    expect(failedFields(SaleLineSchema, { ...valid, quantity: 0 })).toEqual([
+      "quantity",
+    ]);
+    expect(failedFields(SaleLineSchema, { ...valid, quantity: 1.5 })).toEqual([
+      "quantity",
+    ]);
+    expect(
+      failedFields(SaleLineSchema, { ...valid, chargedUnitPrice: 6.5 }),
+    ).toEqual(["chargedUnitPrice"]);
+    expect(
+      failedFields(SaleLineSchema, { ...valid, chargedUnitPrice: -650 }),
+    ).toEqual(["chargedUnitPrice"]);
+  });
+});
+
+describe("Sale", () => {
+  const line = {
+    id: id(5),
+    saleId: id(6),
+    itemId: id(1),
+    quantity: 2,
+    chargedUnitPrice: 650,
+  };
+  const valid = {
+    id: id(6),
+    lines: [line],
+    paymentMethod: "mobile_money",
+    paymentReference: "MM-12345",
+    deviceTime: "2026-11-13T11:00:00Z",
+  };
+
+  it("accepts a valid sale, with or without payment reference", () => {
+    expect(SaleSchema.safeParse(valid).success).toBe(true);
+    expect(
+      SaleSchema.safeParse({ ...valid, paymentReference: undefined }).success,
+    ).toBe(true);
+  });
+
+  it("rejects an empty sale", () => {
+    expect(failedFields(SaleSchema, { ...valid, lines: [] })).toEqual([
+      "lines",
+    ]);
+  });
+
+  it("reports the failing field inside a line", () => {
+    expect(
+      failedFields(SaleSchema, { ...valid, lines: [{ ...line, quantity: 0 }] }),
+    ).toEqual(["lines.0.quantity"]);
+  });
+
+  it("requires a valid payment method, non-empty reference, ISO time, UUID", () => {
+    expect(
+      failedFields(SaleSchema, { ...valid, paymentMethod: undefined }),
+    ).toEqual(["paymentMethod"]);
+    expect(
+      failedFields(SaleSchema, { ...valid, paymentMethod: "cheque" }),
+    ).toEqual(["paymentMethod"]);
+    expect(
+      failedFields(SaleSchema, { ...valid, paymentReference: "" }),
+    ).toEqual(["paymentReference"]);
+    expect(
+      failedFields(SaleSchema, { ...valid, deviceTime: "yesterday" }),
+    ).toEqual(["deviceTime"]);
+    expect(failedFields(SaleSchema, { ...valid, id: "nope" })).toEqual(["id"]);
+  });
+});
+
+describe("Refund", () => {
+  const valid = {
+    id: id(7),
+    saleLineId: id(5),
+    quantity: 1,
+    reason: "Damaged tin",
+    paymentMethod: "cash",
+  };
+
+  it("accepts a valid refund", () => {
+    expect(RefundSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("rejects bad ids, quantity, reason and payment method", () => {
+    expect(failedFields(RefundSchema, { ...valid, id: "1" })).toEqual(["id"]);
+    expect(failedFields(RefundSchema, { ...valid, saleLineId: "1" })).toEqual([
+      "saleLineId",
+    ]);
+    expect(failedFields(RefundSchema, { ...valid, quantity: 0 })).toEqual([
+      "quantity",
+    ]);
+    expect(failedFields(RefundSchema, { ...valid, quantity: 1.5 })).toEqual([
+      "quantity",
+    ]);
+    expect(failedFields(RefundSchema, { ...valid, reason: "" })).toEqual([
+      "reason",
+    ]);
+    expect(failedFields(RefundSchema, { ...valid, reason: "  " })).toEqual([
+      "reason",
+    ]);
+    expect(
+      failedFields(RefundSchema, { ...valid, paymentMethod: undefined }),
+    ).toEqual(["paymentMethod"]);
+  });
+});
+
+describe("Shift", () => {
+  const open = {
+    id: id(8),
+    cashierId: id(9),
+    openedAt: "2026-11-13T08:00:00Z",
+    openingFloat: 5000,
+  };
+  const closed = {
+    ...open,
+    closedAt: "2026-11-13T17:00:00Z",
+    countedCash: 120000,
+  };
+
+  it("accepts an open shift and a closed shift", () => {
+    expect(ShiftSchema.safeParse(open).success).toBe(true);
+    expect(ShiftSchema.parse(closed).countedCash).toBe(120000);
+  });
+
+  it("opening float and counted cash must be non-negative integer pesewas", () => {
+    expect(failedFields(ShiftSchema, { ...open, openingFloat: -1 })).toEqual([
+      "openingFloat",
+    ]);
+    expect(failedFields(ShiftSchema, { ...open, openingFloat: 50.5 })).toEqual([
+      "openingFloat",
+    ]);
+    expect(failedFields(ShiftSchema, { ...closed, countedCash: -5 })).toEqual([
+      "countedCash",
+    ]);
+    expect(failedFields(ShiftSchema, { ...closed, countedCash: 1.5 })).toEqual([
+      "countedCash",
+    ]);
+    expect(ShiftSchema.safeParse({ ...closed, countedCash: 0 }).success).toBe(
+      true,
+    );
+  });
+
+  it("rejects closedAt earlier than openedAt", () => {
+    expect(
+      failedFields(ShiftSchema, {
+        ...closed,
+        closedAt: "2026-11-13T07:59:59Z",
+      }),
+    ).toEqual(["closedAt"]);
+    expect(
+      ShiftSchema.safeParse({ ...closed, closedAt: closed.openedAt }).success,
+    ).toBe(true);
+  });
+
+  it("an open shift has no counted cash", () => {
+    expect(failedFields(ShiftSchema, { ...open, countedCash: 1000 })).toEqual([
+      "countedCash",
+    ]);
+  });
+
+  it("blind count: expected cash and variance never reach the cashier type", () => {
+    const parsed = ShiftSchema.parse({
+      ...closed,
+      expectedCash: 130000,
+      variance: -10000,
+    });
+    expect(parsed).not.toHaveProperty("expectedCash");
+    expect(parsed).not.toHaveProperty("variance");
+    expect(parsed.countedCash).toBe(120000);
+    expectTypeOf<Shift>().not.toHaveProperty("expectedCash");
+    expectTypeOf<Shift>().not.toHaveProperty("variance");
+  });
+});
