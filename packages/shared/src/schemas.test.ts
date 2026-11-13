@@ -20,10 +20,12 @@ import {
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-/** Field paths (dot-joined) that failed; empty array if parsing succeeded. */
+/** Distinct field paths (dot-joined) that failed; empty array if parsing succeeded. */
 function failedFields(schema: ZodType, input: unknown): string[] {
   const r = schema.safeParse(input);
-  return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+  return r.success
+    ? []
+    : [...new Set(r.error.issues.map((i) => i.path.join(".")))];
 }
 
 describe("enums", () => {
@@ -268,6 +270,45 @@ describe("PurchaseSubmission", () => {
     expect(
       failedFields(S, { ...makola, totalPaid: 10, quantity: 4, unitCost: 2 }),
     ).toEqual(["unitCost"]);
+  });
+
+  it("never throws for invalid quantity or totalPaid; reports the field", () => {
+    const badQuantities = [
+      0,
+      -1,
+      1.5,
+      NaN,
+      Infinity,
+      -Infinity,
+      Number.MAX_SAFE_INTEGER + 1,
+      1e300,
+      "4",
+      null,
+      undefined,
+      {},
+    ];
+    for (const quantity of badQuantities) {
+      let fields: string[] = [];
+      expect(() => {
+        fields = failedFields(S, { ...makola, quantity });
+      }, String(quantity)).not.toThrow();
+      expect(fields, String(quantity)).toEqual(["quantity"]);
+    }
+    const badTotals = [-1, 1.5, NaN, Infinity, 2 ** 60, "2000", null, {}];
+    for (const totalPaid of badTotals) {
+      let fields: string[] = [];
+      expect(() => {
+        fields = failedFields(S, { ...makola, totalPaid });
+      }, String(totalPaid)).not.toThrow();
+      expect(fields, String(totalPaid)).toEqual(["totalPaid"]);
+    }
+  });
+
+  it("never throws for non-object input", () => {
+    for (const input of [null, undefined, 0, "x", [], NaN]) {
+      expect(() => S.safeParse(input)).not.toThrow();
+      expect(S.safeParse(input).success).toBe(false);
+    }
   });
 
   it("makolaUnitCost rounds half up with exact integers", () => {

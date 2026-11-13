@@ -55,7 +55,13 @@ export const PurchaseSubmissionSchema = z
           path: ["totalPaid"],
           message: "totalPaid is required for makola entries",
         });
-      } else if (s.unitCost !== makolaUnitCost(s.totalPaid, s.quantity)) {
+      } else if (
+        // superRefine still runs when field checks failed, so only compute
+        // when both inputs are valid (avoids BigInt throwing on 0, NaN, etc.).
+        PositiveQuantitySchema.safeParse(s.quantity).success &&
+        PesewasSchema.safeParse(s.totalPaid).success &&
+        s.unitCost !== makolaUnitCost(s.totalPaid, s.quantity)
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["unitCost"],
