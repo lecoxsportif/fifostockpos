@@ -12,13 +12,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Must follow the lower bound of "engines" in the root package.json
+          # Must follow the lower bound of "engines" in the root package.json (checked by packages/ci-node-matrix.test.ts)
           - label: "22.13.0"
             node-version: "22.13.0"
           # Pinned version: read from .nvmrc, do not write the number here
           - label: ".nvmrc"
             node-version-file: .nvmrc
-          # Must follow the open-ended ">=" branch of "engines" in the root package.json
+          # Must follow the open-ended ">=" branch of "engines" in the root package.json (checked by packages/ci-node-matrix.test.ts)
           - label: "26"
             node-version: "26"
     steps:

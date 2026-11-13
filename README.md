@@ -84,7 +84,7 @@ These change together:
 - The matrix in `.github/workflows/ci.yml`: the fixed entries `22.13.0` and `26` follow `engines`; the `.nvmrc` entry follows the file automatically
 - The Node line under Requirements in this README, and the Continuous integration paragraph if the matrix numbers change
 
-The EAS build Node version is a further place to change once it exists, see #95. A check that the matrix and `engines` agree is tracked in #92, and automated bump proposals in #94.
+The EAS build Node version is a further place to change once it exists, see #95. A check that the matrix and `engines` agree is the test `packages/ci-node-matrix.test.ts`, which runs as part of `pnpm test`, and automated bump proposals in #94.
 
 ## Layout
 
