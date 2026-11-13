@@ -68,6 +68,8 @@ Cashier selects items on a simplified grid interface or scans a barcode. The POS
 ### Module D: Admin Analytics & Reports
 
 Provide a secure dashboard containing: Real-time Stock Alerts: Flagging items when total aggregate stock across all batches falls below a customizable "Reorder Threshold". Automated Shopping List: A view compiling all low-stock items, showing exactly how many units are needed to replenish inventory to optimal levels. <!-- TODO(owner): split here? -->
-Financial Reports: Cost of Goods Sold (COGS): Calculated accurately using the exact cost of the specific batch sold, rather than an inaccurate global average. Gross Profit Margins: Real-time visibility into daily, weekly, and monthly net metrics. ## 4. Key Questions for Your Developer to Kick Off
+Financial Reports: Cost of Goods Sold (COGS): Calculated accurately using the exact cost of the specific batch sold, rather than an inaccurate global average. Gross Profit Margins: Real-time visibility into daily, weekly, and monthly net metrics.
+
+## 4. Key Questions for Your Developer to Kick Off
 
 Ask your creator to confirm these three items before they begin coding: "How will you handle local database storage to ensure the Cashier can keep ringing up sales if the internet cuts out temporarily?" "Are you comfortable writing a SQL query or database function that handles the FIFO batch queue triggers automatically?" "Can we restrict the mobile camera component so it denies access to the device’s photo gallery, forcing a live capture?"
