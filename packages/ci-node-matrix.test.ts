@@ -174,12 +174,168 @@ export function checkNodeMatrix(
   return errors;
 }
 
+// ---- README.md Node numbers ------------------------------------------------
+
+type Line = { n: number; text: string };
+
+// The lines of a "## heading" section (up to the next "## "), with line numbers
+function section(lines: string[], heading: string): Line[] | null {
+  const start = lines.findIndex((l) => l.trimEnd() === heading);
+  if (start < 0) return null;
+  const out: Line[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^## /.test(lines[i]!)) break;
+    out.push({ n: i + 1, text: lines[i]! });
+  }
+  return out;
+}
+
+// A README value may be a leading prefix, by whole components, of the file value
+function matchesPrefix(readme: string, file: string): boolean {
+  const a = readme.replace(/^v/, "").split(".");
+  const b = file.trim().replace(/^v/, "").split(".");
+  return a.length <= b.length && a.every((part, i) => part === b[i]);
+}
+
+const backticked = (text: string): string[] =>
+  [...text.matchAll(/`([^`]*)`/g)].map((m) => m[1]!);
+const isVersion = (s: string): boolean => /^[\d.]+$/.test(s);
+
+/** Returns one message per README Node number that disagrees with the files. */
+export function checkReadmeNode(
+  packageJson: string,
+  nvmrc: string,
+  ciYml: string,
+  readme: string,
+): string[] {
+  const enginesText = (
+    JSON.parse(packageJson) as { engines?: { node?: string } }
+  ).engines?.node;
+  const clauses = enginesText === undefined ? null : parseEngines(enginesText);
+  if (!clauses || enginesText === undefined) {
+    return [`engines.node (package.json) is "${enginesText}": ${UNSUPPORTED}`];
+  }
+  const entries = parseMatrix(ciYml);
+  if (!entries) return [`the matrix include list (ci.yml): ${UNSUPPORTED}`];
+  const fixed = entries.flatMap((e) =>
+    e.fixed === undefined ? [] : [e.fixed],
+  );
+  const pin = nvmrc.trim();
+  const bound = fmt(clauses.map((c) => c.lo).sort(cmp)[0]!);
+  const lines = readme.split(/\r?\n/);
+  const errors: string[] = [];
+  const missing = (where: string, what: string): void => {
+    errors.push(`README.md (${where}): anchor not found: ${what}`);
+  };
+
+  const reqName = "Requirements";
+  const req = section(lines, "## Requirements");
+  if (!req) missing(reqName, 'section heading "## Requirements"');
+  else {
+    const line = req.find((l) => l.text.startsWith("- Node.js"));
+    if (!line) missing(reqName, 'a line starting "- Node.js"');
+    else {
+      const at = `README.md line ${line.n} (${reqName})`;
+      const v = /^- Node\.js\s+v?(\d+(?:\.\d+)*)/.exec(line.text)?.[1];
+      if (v === undefined) missing(reqName, 'a version after "Node.js"');
+      else if (!matchesPrefix(v, pin)) {
+        errors.push(`${at}: version "${v}" but .nvmrc is ${pin}`);
+      }
+      const min = /the minimum is\s+v?(\d+(?:\.\d+)*)/.exec(line.text)?.[1];
+      if (min === undefined) missing(reqName, '"the minimum is"');
+      else if (!matchesPrefix(min, bound)) {
+        errors.push(
+          `${at}: minimum "${min}" but engines lower bound in package.json is ${bound}`,
+        );
+      }
+    }
+  }
+
+  const ciName = "Continuous integration";
+  const ciSec = section(lines, "## Continuous integration");
+  if (!ciSec) missing(ciName, 'section heading "## Continuous integration"');
+  else {
+    const seen = new Set<string>();
+    for (const l of ciSec) {
+      const at = `README.md line ${l.n} (${ciName})`;
+      for (const t of backticked(l.text)) {
+        if (isVersion(t)) {
+          seen.add(t);
+          if (!fixed.includes(t) && !matchesPrefix(t, pin)) {
+            errors.push(
+              `${at}: version "${t}" is not a fixed node-version in the ci.yml matrix (${fixed.join(", ")}) or .nvmrc (${pin})`,
+            );
+          }
+        } else if (/^>=\d+$/.test(t)) {
+          if (!clauses.some((c) => c.kind === "open" && c.text === t)) {
+            errors.push(
+              `${at}: "${t}" is not an open-ended clause of engines "${enginesText}" in package.json`,
+            );
+          }
+        }
+      }
+    }
+    for (const f of fixed) {
+      if (!seen.has(f)) {
+        const first = ciSec.find((l) => l.text.trim() !== "");
+        errors.push(
+          `README.md line ${first?.n ?? "?"} (${ciName}): ci.yml matrix entry "${f}" is not mentioned in backticks`,
+        );
+      }
+    }
+  }
+
+  const revName = "Reviewing the Node version";
+  const rev = section(lines, "## Reviewing the Node version");
+  if (!rev) missing(revName, 'section heading "## Reviewing the Node version"');
+  else {
+    const eng = rev
+      .map((l) => ({ l, m: /`engines`.*?currently\s+`([^`]*)`/.exec(l.text) }))
+      .find((x) => x.m);
+    if (!eng) missing(revName, 'the `engines` bullet with "currently `...`"');
+    else if (eng.m![1] !== enginesText) {
+      errors.push(
+        `README.md line ${eng.l.n} (${revName}): engines "${eng.m![1]}" but engines.node in package.json is "${enginesText}"`,
+      );
+    }
+    const pinLine = rev
+      .map((l) => ({
+        l,
+        m: /the pin, currently\s+v?(\d+(?:\.\d+)*)/.exec(l.text),
+      }))
+      .find((x) => x.m);
+    if (!pinLine) missing(revName, '"the pin, currently"');
+    else if (!matchesPrefix(pinLine.m![1]!, pin)) {
+      errors.push(
+        `README.md line ${pinLine.l.n} (${revName}): pin "${pinLine.m![1]}" but .nvmrc is ${pin}`,
+      );
+    }
+    const fx = rev.find((l) => l.text.includes("fixed entries"));
+    if (!fx) missing(revName, '"fixed entries"');
+    else {
+      const listed = backticked(
+        fx.text.slice(fx.text.indexOf("fixed entries")),
+      ).filter(isVersion);
+      const same =
+        listed.length === fixed.length &&
+        fixed.every((f) => listed.includes(f));
+      if (!same) {
+        errors.push(
+          `README.md line ${fx.n} (${revName}): fixed entries "${listed.join(", ")}" but the ci.yml matrix has "${fixed.join(", ")}"`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
 const read = (name: string): string =>
   readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
 const pkg = read("package.json");
 const nvmrc = read(".nvmrc");
 const ci = read(".github/workflows/ci.yml");
+const readme = read("README.md");
 
 const failures = (p: string, n: string, y: string): string =>
   checkNodeMatrix(p, n, y).join("\n");
@@ -266,5 +422,120 @@ describe("CI Node matrix and engines", () => {
     );
     expect(failures(pkg, nvmrc, "jobs: {}\n")).toContain(UNSUPPORTED);
     expect(failures(pkg, "lts/*\n", ci)).toContain(UNSUPPORTED);
+  });
+});
+
+describe("README Node numbers", () => {
+  const out = (r: string, n = nvmrc, p = pkg, y = ci): string =>
+    checkReadmeNode(p, n, y, r).join("\n");
+  const dropLine = (start: string): string =>
+    readme
+      .split("\n")
+      .filter((l) => !l.startsWith(start))
+      .join("\n");
+
+  it("agree in the repo as it is today", () => {
+    expect(checkReadmeNode(pkg, nvmrc, ci, readme)).toEqual([]);
+  });
+
+  it("handles CRLF line endings", () => {
+    const crlf = readme.replace(/\n/g, "\r\n");
+    expect(checkReadmeNode(pkg, nvmrc, ci, crlf)).toEqual([]);
+  });
+
+  it("fails on the Requirements minimum and names the line", () => {
+    expect(
+      out(readme.replace("the minimum is 22.13", "the minimum is 22.12")),
+    ).toContain(
+      'README.md line 9 (Requirements): minimum "22.12" but engines lower bound in package.json is 22.13.0',
+    );
+  });
+
+  it("matches whole-component prefixes only", () => {
+    expect(
+      out(readme.replace("the minimum is 22.13", "the minimum is 22.1")),
+    ).toContain('line 9 (Requirements): minimum "22.1"');
+    expect(checkReadmeNode(pkg, "24.3.0\n", ci, readme)).toEqual([]);
+  });
+
+  it("fails on the Requirements version", () => {
+    expect(out(readme.replace("- Node.js 24 ", "- Node.js 22 "))).toContain(
+      'line 9 (Requirements): version "22" but .nvmrc is 24',
+    );
+  });
+
+  it("fails on a wrong pin in the review section", () => {
+    expect(
+      out(readme.replace("(the pin, currently 24)", "(the pin, currently 22)")),
+    ).toContain('(Reviewing the Node version): pin "22" but .nvmrc is 24');
+  });
+
+  it("fails on a wrong version in the CI paragraph", () => {
+    const o = out(readme.replace("and `26` (the", "and `28` (the"));
+    expect(o).toContain('line 70 (Continuous integration): version "28"');
+    expect(o).toContain('matrix entry "26" is not mentioned');
+  });
+
+  it("fails on a backticked >=N that engines does not have", () => {
+    expect(out(readme.replace("`>=26`", "`>=28`"))).toContain(
+      'line 70 (Continuous integration): ">=28" is not an open-ended clause',
+    );
+  });
+
+  it("fails on a fixed matrix entry the README does not mention", () => {
+    expect(out(readme.replace("`22.13.0` (lower", "22.13.0 (lower"))).toContain(
+      'matrix entry "22.13.0" is not mentioned',
+    );
+  });
+
+  it("fails when the engines string in the review section differs", () => {
+    const edited = readme.replace(
+      "`^22.13.0 || ^24.3.0 || >=26`",
+      "`^22.13.0 || ^24.4.0 || >=26`",
+    );
+    expect(out(edited)).toContain(
+      'line 83 (Reviewing the Node version): engines "^22.13.0 || ^24.4.0 || >=26" but engines.node in package.json is "^22.13.0 || ^24.3.0 || >=26"',
+    );
+  });
+
+  it("fails when the fixed entries bullet differs from the matrix", () => {
+    const edited = readme.replace(
+      "the fixed entries `22.13.0` and `26`",
+      "the fixed entries `22.13.0` and `28`",
+    );
+    expect(out(edited)).toContain(
+      '(Reviewing the Node version): fixed entries "22.13.0, 28" but the ci.yml matrix has "22.13.0, 26"',
+    );
+  });
+
+  it("says which anchor is missing instead of passing", () => {
+    expect(out(dropLine("- Node.js"))).toContain(
+      'anchor not found: a line starting "- Node.js"',
+    );
+    expect(out(readme.replace("the minimum is", "the lowest is"))).toContain(
+      'anchor not found: "the minimum is"',
+    );
+    expect(out(readme.replace("## Continuous integration", "## CI"))).toContain(
+      'anchor not found: section heading "## Continuous integration"',
+    );
+    expect(
+      out(readme.replace("## Reviewing the Node version", "## Review")),
+    ).toContain(
+      'anchor not found: section heading "## Reviewing the Node version"',
+    );
+    expect(
+      out(readme.replace("(the pin, currently 24)", "(the pin)")),
+    ).toContain('anchor not found: "the pin, currently"');
+    expect(out(readme.replace("the fixed entries", "the entries"))).toContain(
+      'anchor not found: "fixed entries"',
+    );
+  });
+
+  it("ignores prose it does not check", () => {
+    const edited = readme
+      .replace("end of life in April 2027", "end of life in May 2030")
+      .replace("Expo SDK 58", "Expo SDK 99")
+      .replace("Run `nvm use`", "Please run `nvm use`");
+    expect(checkReadmeNode(pkg, nvmrc, ci, edited)).toEqual([]);
   });
 });
