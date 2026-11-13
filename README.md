@@ -52,6 +52,23 @@ Expo SDK 58 needs a supported Node version, see the Node.js line under Requireme
 
 `.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on a Node matrix, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps on each entry. The matrix is `22.13.0` (lower bound of `engines`), the version in `.nvmrc` (the pinned version, shown as `check (.nvmrc)`) and `26` (the `>=26` branch of `engines`). Only the `.nvmrc` entry follows `.nvmrc`; the other two follow `engines` in the root `package.json`. The jobs run independently, so one failing Node version does not cancel the others.
 
+## Reviewing the Node version
+
+The pinned Node version is reviewed on these triggers, so it does not go stale:
+
+- An Expo SDK upgrade: check the new SDK's supported Node range
+- Node 22 end of life in April 2027: drop 22 from `engines` and the matrix
+- A new Node LTS release: decide whether to move the pin and the newest matrix entry
+
+These change together:
+
+- `.nvmrc` (the pin, currently 24)
+- `engines` in the root `package.json` (currently `^22.13.0 || ^24.3.0 || >=26`)
+- The matrix in `.github/workflows/ci.yml`: the fixed entries `22.13.0` and `26` follow `engines`; the `.nvmrc` entry follows the file automatically
+- The Node line under Requirements in this README, and the Continuous integration paragraph if the matrix numbers change
+
+The EAS build Node version is a further place to change once it exists, see #95. A check that the matrix and `engines` agree is tracked in #92, and automated bump proposals in #94.
+
 ## Layout
 
 - `apps/mobile` - Expo (React Native) mobile app
