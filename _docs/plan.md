@@ -4,6 +4,8 @@ Objective: Build a secure, fraud-resistant Inventory and POS system optimized fo
 System Architecture & Tech Stack (Recommended) Mobile App (POS & Buyer Intake): Flutter or React Native (Cross-platform iOS/Android, optimized for offline-first resilience due to fluctuating network stability). Backend & Database: Supabase or Firebase (Real-time data synchronization, secure cloud storage for photo verification). Admin Web Dashboard: React or Vue.js (For owner/manager financial reporting and approvals).
 User Roles & Permissions (Fraud Prevention) To eliminate internal fraud, enforce strict Role-Based Access Control (RBAC): Administrator (Owner): Full CRUD (Create, Read, Update, Delete) permissions. Can view cost/sales reports, approve new purchasing batches, and manually adjust inventory. Buyer (Sourcing Team): Can only log new purchases via the Intake Module (Market or Retail modes). Cannot view overall company profits or edit existing prices. Cashier (Sales Team): Can only ring up sales on the POS interface and log end-of-shift cash counts. Cannot edit product costs, view purchase history, or delete transaction logs.
 Core Modules & Step-by-Step Logic Module A: The Dual-Source Purchasing Intake (For Buyers) When a buyer restocks inventory, they must choose one of two workflows inside the app: code Code
+
+```text
 [Select Sourcing Mode]
                    /          \
      [Option 1: Melchior]     [Option 2: Makola]
@@ -16,6 +18,8 @@ Fetch Existing Item Select Item from Dropdown
      Input: Quantity + Total Unit Cost Paid
                       |
          Sent to Admin for Approval
+```
+
 Melchior Mode (Barcode Sourcing) Buyer selects Melchior Mode. App opens the device camera to scan the product's barcode. System searches the database. If the item exists, it auto-populates the item name. (If new, the buyer creates a basic profile). Buyer inputs: Quantity Purchased and Unit Cost Price. Buyer submits. The data is held in a Pending Approval state.
 Makola Mode (Informal Market Sourcing) Buyer selects Makola Mode. Mandatory Action: App opens a dedicated, live-only camera interface. Gallery uploads are strictly disabled to prevent reusing old photos. The buyer must take a clear photo of the physical items purchased. Buyer selects the item from a searchable dropdown menu (e.g., "Tomato Paste 400g"). Buyer inputs: Quantity Purchased and Total Amount Paid (system calculates Unit Cost). Buyer submits. The data and the image link are held in a Pending Approval state. Module B: Admin Review & FIFO Queue Logic (For You) To prevent immediate, unauthorized price jumps while old stock is still on shelves, the backend must use FIFO Batch Tracking. When a Buyer submits an entry, it appears on your Admin Dashboard. You review the photo (for Makola) or the barcode details (for Melchior), and set/approve the corresponding Retail Selling Price. Upon your approval, the system creates a discrete Inventory Batch in the database: json
 {
