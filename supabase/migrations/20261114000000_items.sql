@@ -10,8 +10,10 @@ create table public.items (
   name text not null,
   barcode text,
   unit text not null,
-  reorder_threshold integer not null default 0,
-  target_stock integer not null default 0,
+  -- numeric rather than integer: Postgres silently rounds a decimal literal
+  -- assigned to an integer column, and whole-number checks below reject it instead.
+  reorder_threshold numeric not null default 0,
+  target_stock numeric not null default 0,
   active boolean not null default true,
   -- Null for service-key and seed inserts. Join to profiles.role to tell who created an item.
   created_by uuid references public.profiles (id) on delete set null,
@@ -20,6 +22,11 @@ create table public.items (
   constraint items_unit_not_blank check (unit !~ '^\s*$'),
   constraint items_barcode_not_blank check (barcode is null or barcode !~ '^\s*$'),
   constraint items_reorder_threshold_nonnegative check (reorder_threshold >= 0),
+  constraint items_reorder_threshold_whole check (reorder_threshold = trunc(reorder_threshold)),
+  constraint items_target_stock_whole check (target_stock = trunc(target_stock)),
+  -- Same upper bound as QuantitySchema (Number.MAX_SAFE_INTEGER).
+  constraint items_reorder_threshold_max check (reorder_threshold <= 9007199254740991),
+  constraint items_target_stock_max check (target_stock <= 9007199254740991),
   constraint items_target_stock_nonnegative check (target_stock >= 0),
   constraint items_target_stock_at_least_threshold check (target_stock >= reorder_threshold),
   -- Covers inactive items too, so a deactivated item's barcode cannot be reused.

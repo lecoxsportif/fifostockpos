@@ -1,12 +1,16 @@
 begin;
-select plan(50);
+select plan(63);
 
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'admin@example.com'),
-  ('00000000-0000-0000-0000-0000000000b1', 'buyer@example.com');
+  ('00000000-0000-0000-0000-0000000000b1', 'buyer@example.com'),
+  ('00000000-0000-0000-0000-0000000000c1', 'cashier@example.com'),
+  ('00000000-0000-0000-0000-0000000000b2', 'doomed-buyer@example.com');
 update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-0000000000a1';
 update public.profiles set role = 'buyer' where id = '00000000-0000-0000-0000-0000000000b1';
+update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-0000000000c1';
+update public.profiles set role = 'buyer' where id = '00000000-0000-0000-0000-0000000000b2';
 
 -- Schema
 select has_table('public', 'items', 'items table exists');
@@ -22,10 +26,10 @@ insert into public.items (id, name, unit)
   values ('10000000-0000-0000-0000-000000000001', 'Tomato Paste 400g', '400g tin');
 select is(
   (select reorder_threshold from public.items where id = '10000000-0000-0000-0000-000000000001'),
-  0, 'reorder_threshold defaults to 0');
+  0::numeric, 'reorder_threshold defaults to 0');
 select is(
   (select target_stock from public.items where id = '10000000-0000-0000-0000-000000000001'),
-  0, 'target_stock defaults to 0');
+  0::numeric, 'target_stock defaults to 0');
 select is(
   (select active from public.items where id = '10000000-0000-0000-0000-000000000001'),
   true, 'active defaults to true');
@@ -102,17 +106,30 @@ select throws_ok(
   '23514', null, 'target_stock below reorder_threshold is rejected');
 select throws_ok(
   $$insert into public.items (id, name, unit, reorder_threshold) values (gen_random_uuid(), 'Dec', '1 pc', '1.5')$$,
-  '22P02', null, 'decimal reorder_threshold is rejected');
+  '23514', null, 'decimal text reorder_threshold is rejected');
 select throws_ok(
   $$insert into public.items (id, name, unit, target_stock) values (gen_random_uuid(), 'Dec', '1 pc', '2.5')$$,
-  '22P02', null, 'decimal target_stock is rejected');
--- A JSON client (the API) sending decimal numbers is also rejected.
+  '23514', null, 'decimal text target_stock is rejected');
 select throws_ok(
-  $$select * from json_populate_record(null::public.items, '{"reorder_threshold":1.5}')$$,
-  '22P02', null, 'decimal reorder_threshold in a JSON payload is rejected');
+  $$insert into public.items (id, name, unit, reorder_threshold) values (gen_random_uuid(), 'Dec', '1 pc', 1.5)$$,
+  '23514', null, 'decimal literal reorder_threshold is rejected, not rounded');
 select throws_ok(
-  $$select * from json_populate_record(null::public.items, '{"target_stock":2.5}')$$,
-  '22P02', null, 'decimal target_stock in a JSON payload is rejected');
+  $$insert into public.items (id, name, unit, reorder_threshold, target_stock) values (gen_random_uuid(), 'Dec', '1 pc', 1, 2.5)$$,
+  '23514', null, 'decimal literal target_stock is rejected, not rounded');
+select throws_ok(
+  $$insert into public.items (id, name, unit, reorder_threshold, target_stock) select id, name, unit, reorder_threshold, target_stock from json_populate_record(null::public.items,
+      '{"id":"10000000-0000-0000-0000-0000000000f1","name":"Dec","unit":"1 pc","reorder_threshold":1.5,"target_stock":5}')$$,
+  '23514', null, 'decimal reorder_threshold in a JSON payload is rejected');
+select throws_ok(
+  $$insert into public.items (id, name, unit, reorder_threshold, target_stock) select id, name, unit, reorder_threshold, target_stock from json_populate_record(null::public.items,
+      '{"id":"10000000-0000-0000-0000-0000000000f2","name":"Dec","unit":"1 pc","reorder_threshold":0,"target_stock":2.5}')$$,
+  '23514', null, 'decimal target_stock in a JSON payload is rejected');
+select throws_ok(
+  $$insert into public.items (id, name, unit, reorder_threshold, target_stock) values (gen_random_uuid(), 'Big', '1 pc', 0, 9007199254740992)$$,
+  '23514', null, 'quantity above Number.MAX_SAFE_INTEGER is rejected');
+select lives_ok(
+  $$insert into public.items (id, name, unit, reorder_threshold, target_stock) values (gen_random_uuid(), 'Whole', '1 pc', 3.0, 9007199254740991)$$,
+  'whole numbers up to Number.MAX_SAFE_INTEGER are accepted');
 
 -- Duplicate id
 select throws_ok(
@@ -143,7 +160,7 @@ select is(
 -- created_by
 insert into public.items (id, name, unit, created_by) values
   ('10000000-0000-0000-0000-0000000000a1', 'By admin', '1 pc', '00000000-0000-0000-0000-0000000000a1'),
-  ('10000000-0000-0000-0000-0000000000b1', 'By buyer', '1 pc', '00000000-0000-0000-0000-0000000000b1');
+  ('10000000-0000-0000-0000-0000000000b1', 'By buyer', '1 pc', '00000000-0000-0000-0000-0000000000b2');
 select is(
   (select array_agg(i.id::text order by i.id) from public.items i
      join public.profiles p on p.id = i.created_by where p.role = 'buyer'),
@@ -152,7 +169,7 @@ select is(
 select throws_ok(
   $$insert into public.items (id, name, unit, created_by) values (gen_random_uuid(), 'Ghost', '1 pc', gen_random_uuid())$$,
   '23503', null, 'created_by must reference an existing profile');
-delete from auth.users where id = '00000000-0000-0000-0000-0000000000b1';
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000b2';
 select is(
   (select count(*)::int from public.items
     where id = '10000000-0000-0000-0000-0000000000b1' and created_by is null),
@@ -163,14 +180,35 @@ select is(
   (select relrowsecurity from pg_class where oid = 'public.items'::regclass),
   true, 'row-level security is enabled');
 
+reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
-select throws_ok($$select * from public.items$$, '42501', null, 'signed-in admin cannot read items');
+select throws_ok($$select * from public.items$$, '42501', null, 'admin cannot read items');
 select throws_ok(
   $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Sneaky', '1 pc')$$,
-  '42501', null, 'signed-in admin cannot insert items');
-select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'signed-in admin cannot update items');
-select throws_ok($$delete from public.items$$, '42501', null, 'signed-in admin cannot delete items');
+  '42501', null, 'admin cannot insert items');
+select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'admin cannot update items');
+select throws_ok($$delete from public.items$$, '42501', null, 'admin cannot delete items');
+
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}', true);
+select throws_ok($$select * from public.items$$, '42501', null, 'buyer cannot read items');
+select throws_ok(
+  $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Sneaky', '1 pc')$$,
+  '42501', null, 'buyer cannot insert items');
+select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'buyer cannot update items');
+select throws_ok($$delete from public.items$$, '42501', null, 'buyer cannot delete items');
+
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}', true);
+select throws_ok($$select * from public.items$$, '42501', null, 'cashier cannot read items');
+select throws_ok(
+  $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Sneaky', '1 pc')$$,
+  '42501', null, 'cashier cannot insert items');
+select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'cashier cannot update items');
+select throws_ok($$delete from public.items$$, '42501', null, 'cashier cannot delete items');
 
 reset role;
 set local role anon;
@@ -180,6 +218,7 @@ select throws_ok(
   $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Sneaky', '1 pc')$$,
   '42501', null, 'anonymous caller cannot insert items');
 select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'anonymous caller cannot update items');
+select throws_ok($$delete from public.items$$, '42501', null, 'anonymous caller cannot delete items');
 
 select * from finish();
 rollback;
