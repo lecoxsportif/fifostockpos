@@ -5,7 +5,18 @@
     "version": "0.0.0",
     "scheme": "fifostockpos",
     "orientation": "portrait",
-    "plugins": ["expo-router", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow FIFO Stock & POS to use the camera to scan barcodes and take purchase photos",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
     "android": { "package": "com.fifostockpos.mobile" }
   }
 }

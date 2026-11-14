@@ -12,6 +12,7 @@
     "@op-engineering/op-sqlite": "18.2.5",
     "@powersync/react-native": "2.4.1",
     "expo": "^58.0.25",
+    "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.31",
