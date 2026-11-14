@@ -1,5 +1,5 @@
 begin;
-select plan(277);
+select plan(278);
 
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 insert into auth.users (id, email) values
@@ -327,7 +327,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 select throws_ok($$update public.sale_line_allocations set quantity = 5 where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'admin: update on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_allocations set quantity = quantity where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'admin: update (no-op) on sale_line_allocations fails');
 select throws_ok($$delete from public.sale_line_allocations where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'admin: delete on sale_line_allocations fails');
-select throws_ok($$truncate public.sale_line_allocations$$, '23000', 'sale_line_allocations is append-only', 'admin: truncate on sale_line_allocations fails');
+select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', 'sale_line_allocations is append-only', 'admin: truncate on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 9 where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'admin: update on sale_line_shortfalls fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = quantity where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'admin: update (no-op) on sale_line_shortfalls fails');
 select throws_ok($$delete from public.sale_line_shortfalls where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'admin: delete on sale_line_shortfalls fails');
@@ -338,7 +338,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 select throws_ok($$update public.sale_line_allocations set quantity = 5 where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'buyer: update on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_allocations set quantity = quantity where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'buyer: update (no-op) on sale_line_allocations fails');
 select throws_ok($$delete from public.sale_line_allocations where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'buyer: delete on sale_line_allocations fails');
-select throws_ok($$truncate public.sale_line_allocations$$, '23000', 'sale_line_allocations is append-only', 'buyer: truncate on sale_line_allocations fails');
+select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', 'sale_line_allocations is append-only', 'buyer: truncate on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 9 where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'buyer: update on sale_line_shortfalls fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = quantity where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'buyer: update (no-op) on sale_line_shortfalls fails');
 select throws_ok($$delete from public.sale_line_shortfalls where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'buyer: delete on sale_line_shortfalls fails');
@@ -349,7 +349,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 select throws_ok($$update public.sale_line_allocations set quantity = 5 where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'cashier: update on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_allocations set quantity = quantity where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'cashier: update (no-op) on sale_line_allocations fails');
 select throws_ok($$delete from public.sale_line_allocations where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'cashier: delete on sale_line_allocations fails');
-select throws_ok($$truncate public.sale_line_allocations$$, '23000', 'sale_line_allocations is append-only', 'cashier: truncate on sale_line_allocations fails');
+select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', 'sale_line_allocations is append-only', 'cashier: truncate on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 9 where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'cashier: update on sale_line_shortfalls fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = quantity where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'cashier: update (no-op) on sale_line_shortfalls fails');
 select throws_ok($$delete from public.sale_line_shortfalls where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'cashier: delete on sale_line_shortfalls fails');
@@ -360,7 +360,7 @@ select set_config('request.jwt.claims', '{"role":"anon"}', true);
 select throws_ok($$update public.sale_line_allocations set quantity = 5 where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'anonymous: update on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_allocations set quantity = quantity where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'anonymous: update (no-op) on sale_line_allocations fails');
 select throws_ok($$delete from public.sale_line_allocations where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'anonymous: delete on sale_line_allocations fails');
-select throws_ok($$truncate public.sale_line_allocations$$, '23000', 'sale_line_allocations is append-only', 'anonymous: truncate on sale_line_allocations fails');
+select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', 'sale_line_allocations is append-only', 'anonymous: truncate on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 9 where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'anonymous: update on sale_line_shortfalls fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = quantity where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'anonymous: update (no-op) on sale_line_shortfalls fails');
 select throws_ok($$delete from public.sale_line_shortfalls where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'anonymous: delete on sale_line_shortfalls fails');
@@ -371,7 +371,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 select throws_ok($$update public.sale_line_allocations set quantity = 5 where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'signed-in user with no role: update on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_allocations set quantity = quantity where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'signed-in user with no role: update (no-op) on sale_line_allocations fails');
 select throws_ok($$delete from public.sale_line_allocations where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'signed-in user with no role: delete on sale_line_allocations fails');
-select throws_ok($$truncate public.sale_line_allocations$$, '23000', 'sale_line_allocations is append-only', 'signed-in user with no role: truncate on sale_line_allocations fails');
+select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', 'sale_line_allocations is append-only', 'signed-in user with no role: truncate on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 9 where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'signed-in user with no role: update on sale_line_shortfalls fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = quantity where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'signed-in user with no role: update (no-op) on sale_line_shortfalls fails');
 select throws_ok($$delete from public.sale_line_shortfalls where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'signed-in user with no role: delete on sale_line_shortfalls fails');
@@ -382,7 +382,7 @@ select set_config('request.jwt.claims', '', true);
 select throws_ok($$update public.sale_line_allocations set quantity = 5 where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'table owner with no claims: update on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_allocations set quantity = quantity where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'table owner with no claims: update (no-op) on sale_line_allocations fails');
 select throws_ok($$delete from public.sale_line_allocations where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'table owner with no claims: delete on sale_line_allocations fails');
-select throws_ok($$truncate public.sale_line_allocations$$, '23000', 'sale_line_allocations is append-only', 'table owner with no claims: truncate on sale_line_allocations fails');
+select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', 'sale_line_allocations is append-only', 'table owner with no claims: truncate on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 9 where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'table owner with no claims: update on sale_line_shortfalls fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = quantity where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'table owner with no claims: update (no-op) on sale_line_shortfalls fails');
 select throws_ok($$delete from public.sale_line_shortfalls where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'table owner with no claims: delete on sale_line_shortfalls fails');
@@ -392,7 +392,7 @@ set local session_replication_role = replica;
 select throws_ok($$update public.sale_line_allocations set quantity = 5 where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'replica role, owner: update on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_allocations set quantity = quantity where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'replica role, owner: update (no-op) on sale_line_allocations fails');
 select throws_ok($$delete from public.sale_line_allocations where sale_line_id = pg_temp.line_id(1)$$, '23000', 'sale_line_allocations is append-only', 'replica role, owner: delete on sale_line_allocations fails');
-select throws_ok($$truncate public.sale_line_allocations$$, '23000', 'sale_line_allocations is append-only', 'replica role, owner: truncate on sale_line_allocations fails');
+select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', 'sale_line_allocations is append-only', 'replica role, owner: truncate on sale_line_allocations fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 9 where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'replica role, owner: update on sale_line_shortfalls fails');
 select throws_ok($$update public.sale_line_shortfalls set quantity = quantity where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'replica role, owner: update (no-op) on sale_line_shortfalls fails');
 select throws_ok($$delete from public.sale_line_shortfalls where sale_line_id = pg_temp.line_id(5)$$, '23000', 'sale_line_shortfalls is append-only', 'replica role, owner: delete on sale_line_shortfalls fails');
@@ -403,6 +403,7 @@ set local session_replication_role = origin;
 select throws_ok($$truncate public.inventory_batches cascade$$, '23000', null, 'truncate inventory_batches cascade fails');
 select throws_ok($$truncate public.sale_lines cascade$$, '23000', null, 'truncate sale_lines cascade fails');
 select throws_ok($$truncate public.sale_lines$$, '0A000', null, 'plain truncate sale_lines fails (foreign key)');
+select throws_ok($$truncate public.sale_line_allocations$$, '0A000', null, 'plain truncate sale_line_allocations fails (refund_allocations references it)');
 select ok((select count(*) from public.sale_line_allocations) = (select a_n from asnap) and (select count(*) from public.sale_line_shortfalls) = (select s_n from asnap) and (select md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) from public.sale_line_allocations a) = (select a_h from asnap) and (select md5(string_agg(to_jsonb(s)::text, '|' order by s.sale_line_id)) from public.sale_line_shortfalls s) = (select s_h from asnap), 'after truncate cascade: rows unchanged');
 select is((select count(*) from public.inventory_batches), (select b_n from asnap), 'after truncate cascade: all batches are in place');
 
