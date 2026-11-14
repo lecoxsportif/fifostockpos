@@ -148,9 +148,12 @@ const deleteUser = (id) =>
 // ---- the README table is the source of the accounts and passwords ----
 const ACCOUNTS = {};
 for (const m of read("README.md").matchAll(
-  /^\|\s*(Admin|Buyer|Cashier|Inactive)\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|/gm,
+  /^\|\s*(Admin|Buyer 2|Buyer|Cashier 2|Cashier|Inactive)\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|/gm,
 )) {
-  ACCOUNTS[m[1].toLowerCase()] = { email: m[2], password: m[3] };
+  ACCOUNTS[m[1].toLowerCase().replace(" ", "")] = {
+    email: m[2],
+    password: m[3],
+  };
 }
 
 // ---- database access through the Supabase db container ----
@@ -159,8 +162,26 @@ const query = (sql) =>
   execFileSync("docker", [...psqlArgs, "-tA", "-c", sql], {
     encoding: "utf8",
   }).trim();
-const COUNT_SQL =
-  "select concat_ws(',', (select count(*) from auth.users), (select count(*) from auth.identities), (select count(*) from public.profiles), (select count(*) from public.items), (select count(*) from public.purchase_submissions), (select count(*) from public.inventory_batches))";
+const COUNT_TABLES = [
+  "auth.users",
+  "auth.identities",
+  "public.profiles",
+  "public.items",
+  "public.purchase_submissions",
+  "public.inventory_batches",
+  "public.shifts",
+  "public.sales",
+  "public.sale_lines",
+  "public.sale_line_allocations",
+  "public.sale_line_shortfalls",
+  "public.flags",
+  "public.refunds",
+  "public.refund_allocations",
+];
+const COUNT_SQL = `select concat_ws(',', ${COUNT_TABLES.map((t) => `(select count(*) from ${t})`).join(", ")})`;
+// The batch rows and the closed shift, which a re-run of the seed must leave as they are.
+const STATE_SQL =
+  "select (select string_agg(id || ':' || quantity_remaining || ':' || status, ',' order by id) from public.inventory_batches) || '|' || (select concat_ws(':', closed_at, expected_cash, recalculated_at) from public.shifts where id = '5eed4000-0000-4000-8000-000000000002')";
 const SEED = read("supabase/seed.sql");
 const runSql = (input) =>
   spawnSync("docker", [...psqlArgs, "-v", "ON_ERROR_STOP=1"], {
@@ -175,8 +196,8 @@ const stamp = randomUUID().slice(0, 8);
 before(async () => {
   assert.deepEqual(
     Object.keys(ACCOUNTS).sort(),
-    ["admin", "buyer", "cashier", "inactive"],
-    "README table has the four accounts",
+    ["admin", "buyer", "buyer2", "cashier", "cashier2", "inactive"],
+    "README table has the six accounts",
   );
   for (const [role, a] of Object.entries(ACCOUNTS)) {
     const res = await signIn(a.email, a.password);
@@ -296,10 +317,16 @@ describe("user creation with the service key", () => {
 });
 
 describe("sign-in", () => {
-  for (const role of ["admin", "buyer", "cashier"])
-    test(`${role} gets current_app_role ${role}`, async () => {
-      assert.ok(tokens[role]);
-      const res = await rpc("current_app_role", tokens[role]);
+  for (const [key, role] of [
+    ["admin", "admin"],
+    ["buyer", "buyer"],
+    ["buyer2", "buyer"],
+    ["cashier", "cashier"],
+    ["cashier2", "cashier"],
+  ])
+    test(`${key} gets current_app_role ${role}`, async () => {
+      assert.ok(tokens[key]);
+      const res = await rpc("current_app_role", tokens[key]);
       assert.equal(res.status, 200, res.text);
       assert.equal(res.json, role);
     });
@@ -369,12 +396,20 @@ describe("the inactive user cannot get data", () => {
     "admin_shopping_list",
   ];
   const adminRows = {
-    items: 2,
-    purchase_submissions: 3,
+    items: 3,
+    purchase_submissions: 4,
     inventory_batches: 2,
-    item_prices: 2,
+    item_prices: 3,
     admin_low_stock: 1,
     admin_shopping_list: 2,
+    sales: 6,
+    sale_lines: 7,
+    sale_line_allocations: 7,
+    sale_line_shortfalls: 1,
+    flags: 5,
+    refunds: 2,
+    refund_allocations: 2,
+    admin_shifts: 3,
   };
   test("every table and view is empty for the inactive user", async () => {
     for (const name of hidden) {
@@ -438,7 +473,7 @@ describe("the inactive user cannot get data", () => {
     assert.deepEqual(batch.json, []);
   });
   test("contrast: the active cashier sees prices but no batches", async () => {
-    assert.equal((await get("item_prices", tokens.cashier)).json.length, 2);
+    assert.equal((await get("item_prices", tokens.cashier)).json.length, 3);
     assert.equal(
       (await get("inventory_batches", tokens.cashier)).json.length,
       0,
@@ -446,15 +481,62 @@ describe("the inactive user cannot get data", () => {
   });
 });
 
+describe("each user reads only their own rows", () => {
+  const ids = async (table, token) =>
+    (await get(table, token)).json.map((row) => row.id).sort();
+  const sales = (...n) =>
+    n.map((i) => `5eed5000-0000-4000-8000-00000000000${i}`);
+  test("cashier 1 reads sales 5 and 6, their lines, refund and shift", async () => {
+    assert.deepEqual(await ids("sales", tokens.cashier), sales(5, 6));
+    assert.equal((await get("sale_lines", tokens.cashier)).json.length, 2);
+    assert.equal((await get("refunds", tokens.cashier)).json.length, 1);
+    const shifts = (await get("my_shifts", tokens.cashier)).json;
+    assert.equal(shifts.length, 1);
+    assert.equal(shifts[0].closed_at, null);
+  });
+  test("cashier 2 reads sales 2 to 4, their lines, refund and shift", async () => {
+    assert.deepEqual(await ids("sales", tokens.cashier2), sales(2, 3, 4));
+    assert.equal((await get("sale_lines", tokens.cashier2)).json.length, 4);
+    assert.equal((await get("refunds", tokens.cashier2)).json.length, 1);
+    const shifts = (await get("my_shifts", tokens.cashier2)).json;
+    assert.equal(shifts.length, 1);
+    assert.notEqual(shifts[0].closed_at, null);
+    assert.equal(Number(shifts[0].counted_cash), 311000);
+    assert.ok(!("expected_cash" in shifts[0]), "no expected_cash key");
+  });
+  test("neither cashier reads flags or batches", async () => {
+    for (const token of [tokens.cashier, tokens.cashier2])
+      for (const name of ["flags", "inventory_batches"])
+        assert.deepEqual((await get(name, token)).json, [], name);
+  });
+  test("buyers read their own submissions and all items", async () => {
+    assert.equal(
+      (await get("purchase_submissions", tokens.buyer)).json.length,
+      3,
+    );
+    assert.deepEqual(await ids("purchase_submissions", tokens.buyer2), [
+      "5eed2000-0000-4000-8000-000000000004",
+    ]);
+    for (const token of [tokens.buyer, tokens.buyer2])
+      assert.equal((await get("items", token)).json.length, 3);
+  });
+});
+
 describe("seed", () => {
-  const FRESH = "4,4,4,2,3,2";
+  const FRESH = "6,6,6,3,4,2,3,6,7,7,1,5,2,2";
   // The counts include every user, so remove the ones created above first.
   before(cleanup);
   test("a second run adds nothing and the users still sign in", async () => {
     assert.equal(query(COUNT_SQL), FRESH);
+    const state = query(STATE_SQL);
+    assert.match(
+      state,
+      /^5eed3000-0000-4000-8000-000000000001:0:depleted,5eed3000-0000-4000-8000-000000000002:19:active\|/,
+    );
     const run = runSql(SEED);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(query(COUNT_SQL), FRESH);
+    assert.equal(query(STATE_SQL), state);
     for (const [role, a] of Object.entries(ACCOUNTS)) {
       const res = await signIn(a.email, a.password);
       assert.equal(res.status, 200, `${role}: ${res.text}`);

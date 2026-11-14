@@ -148,23 +148,25 @@ In a deployed project nothing calls the function yet, so until #125 is done a pr
 
 ## Seed data (local development only)
 
-`supabase/seed.sql` gives a developer four accounts and a little stock data. `supabase db reset` applies the migrations and then the seed (wired in `[db.seed]` in `supabase/config.toml`); a first `supabase start` runs it too.
+`supabase/seed.sql` gives a developer six accounts, a little stock data and cashier activity (shifts, sales, refunds and flags). `supabase db reset` applies the migrations and then the seed (wired in `[db.seed]` in `supabase/config.toml`); a first `supabase start` runs it too.
 
-| Role     | Email                        | Password               | Profile                    |
-| -------- | ---------------------------- | ---------------------- | -------------------------- |
-| Admin    | `admin@fifostockpos.test`    | `Dev-Admin-Pass-01`    | role `admin`, active       |
-| Buyer    | `buyer@fifostockpos.test`    | `Dev-Buyer-Pass-01`    | role `buyer`, active       |
-| Cashier  | `cashier@fifostockpos.test`  | `Dev-Cashier-Pass-01`  | role `cashier`, active     |
-| Inactive | `inactive@fifostockpos.test` | `Dev-Inactive-Pass-01` | role `cashier`, not active |
+| Role      | Email                        | Password               | Profile                    |
+| --------- | ---------------------------- | ---------------------- | -------------------------- |
+| Admin     | `admin@fifostockpos.test`    | `Dev-Admin-Pass-01`    | role `admin`, active       |
+| Buyer     | `buyer@fifostockpos.test`    | `Dev-Buyer-Pass-01`    | role `buyer`, active       |
+| Cashier   | `cashier@fifostockpos.test`  | `Dev-Cashier-Pass-01`  | role `cashier`, active     |
+| Inactive  | `inactive@fifostockpos.test` | `Dev-Inactive-Pass-01` | role `cashier`, not active |
+| Cashier 2 | `cashier2@fifostockpos.test` | `Dev-Cashier2-Pass-01` | role `cashier`, active     |
+| Buyer 2   | `buyer2@fifostockpos.test`   | `Dev-Buyer2-Pass-01`   | role `buyer`, active       |
 
 These accounts and passwords are fake and must never be used in production.
 
-The data: items `Rice 50kg` and `Tomato Paste 400g`, three purchase submissions from the seed buyer (two approved, one pending) and two Rice batches (one active, one queued). All seed ids start with `5eed`.
+The data: three items (`Rice 50kg`, `Tomato Paste 400g` and `Sugar 1kg`, the last created by the seed buyer), four purchase submissions (buyer 1: two approved and one pending; buyer 2: one pending) and two Rice batches (the first depleted, the second active with 19 in stock). Three shifts (cashier 1 open, cashier 2 closed and recalculated, the inactive cashier open), six sales with seven lines, two refunds and five open flags (`oversell`, `price_variance`, `cash_variance` and two `refund`) were all made by the real triggers, not inserted directly. All seed ids start with `5eed`.
 
 - `supabase db reset` recreates the database empty, so afterwards it is exactly the seed again.
-- To re-run only the seed on the running stack: `docker exec -i supabase_db_fifostockpos psql -U postgres -v ON_ERROR_STOP=1 < supabase/seed.sql`. Every insert is `on conflict do nothing`, so nothing is duplicated, and only the four profile roles are re-applied. A re-run does not restore changed data (for example, a pending submission that someone approved stays approved); use `supabase db reset` for that.
+- To re-run only the seed on the running stack: `docker exec -i supabase_db_fifostockpos psql -U postgres -v ON_ERROR_STOP=1 < supabase/seed.sql`. Every insert is `on conflict do nothing`, so nothing is duplicated, and only the six profile roles are re-applied. A re-run adds no sale, no stock deduction and no flag, because rows skipped by `on conflict do nothing` fire no AFTER trigger. It does not reopen a closed shift or restore changed data (for example, a pending submission that someone approved stays approved); use `supabase db reset` for that.
 - The seed refuses to run (`seed.sql refuses to run: this is not the local Supabase stack`) unless the database setting `app.settings.jwt_secret` is the published local default. `config.toml` must not get a `[remotes.*]` section with seed settings.
 - Changes to `supabase/config.toml` need `supabase stop` then `supabase start`.
 - Sign-up is closed (`[auth] enable_signup = false`, no anonymous sign-ins, minimum password length 8); accounts are created with the service key (#44). Do not set `enable_signup = false` under `[auth.email]`: this CLI turns it into "email provider disabled", which also blocks password sign-in.
 - `pnpm test:auth` (`scripts/auth-e2e.mjs`) checks the config, sign-up, sign-in, the inactive user and the seed against the running stack. It refuses to run unless `API_URL` is `localhost`, `127.0.0.1` or `[::1]` on port 54321, and removes every user it creates.
-- `supabase test db` does not reset the database, so the seed is present when the pgTAP tests run; `security_matrix.test.sql` removes the seed inside its own transaction.
+- `supabase test db` does not reset the database, so the seed is present when the pgTAP tests run; `security_matrix.test.sql`, `profit_reports.test.sql` and `items.test.sql` remove the seed (the removal blocks now cover the sales tables, flags and shifts) inside their own transactions.

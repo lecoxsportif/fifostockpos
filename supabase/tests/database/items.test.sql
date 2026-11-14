@@ -1,4 +1,54 @@
 begin;
+
+-- The dev seed (#21, #127) has a buyer-created item; remove the seed inside this transaction
+-- (rolled back at the end) so the created_by assertion below sees only its own rows.
+-- The sales tables, flags and shifts are append-only (`enable always` delete triggers): disable
+-- the user triggers for this transaction, delete in foreign key order, then put every trigger
+-- back to exactly its previous tgenabled state.
+create temp table seed_trigger_state on commit drop as
+  select c.oid::regclass as tbl, t.tgname, t.tgenabled
+  from pg_trigger t join pg_class c on c.oid = t.tgrelid
+  where not t.tgisinternal and c.oid in (
+    'public.refund_allocations'::regclass, 'public.refunds'::regclass, 'public.flags'::regclass,
+    'public.sale_line_shortfalls'::regclass, 'public.sale_line_allocations'::regclass,
+    'public.sale_lines'::regclass, 'public.sales'::regclass, 'public.shifts'::regclass);
+create temp table seed_trigger_text on commit drop as
+  select string_agg(tgname || tgenabled::text, ',' order by tgname) as t from seed_trigger_state;
+alter table public.refund_allocations disable trigger user;
+alter table public.refunds disable trigger user;
+alter table public.flags disable trigger user;
+alter table public.sale_line_shortfalls disable trigger user;
+alter table public.sale_line_allocations disable trigger user;
+alter table public.sale_lines disable trigger user;
+alter table public.sales disable trigger user;
+alter table public.shifts disable trigger user;
+delete from public.refund_allocations where refund_id::text like '5eed%';
+delete from public.refunds where id::text like '5eed%';
+delete from public.flags where reference_id::text like '5eed%';
+delete from public.sale_line_shortfalls where sale_line_id::text like '5eed%';
+delete from public.sale_line_allocations where sale_line_id::text like '5eed%';
+delete from public.sale_lines where id::text like '5eed%';
+delete from public.sales where id::text like '5eed%';
+delete from public.shifts where id::text like '5eed%';
+do $$
+declare r record;
+begin
+  for r in select * from seed_trigger_state loop
+    execute format('alter table %s %s trigger %I', r.tbl,
+      case r.tgenabled when 'D' then 'disable' when 'A' then 'enable always'
+        when 'R' then 'enable replica' else 'enable' end, r.tgname);
+  end loop;
+  if (select string_agg(t.tgname || t.tgenabled::text, ',' order by t.tgname)
+      from pg_trigger t where not t.tgisinternal and t.tgrelid in (select tbl::oid from seed_trigger_state))
+     is distinct from (select t from seed_trigger_text) then
+    raise exception 'seed removal block did not restore the triggers';
+  end if;
+end
+$$;
+delete from public.inventory_batches where id::text like '5eed%';
+delete from public.purchase_submissions where id::text like '5eed%';
+delete from public.items where id::text like '5eed%';
+delete from auth.users where id::text like '5eed%';
 select plan(63);
 
 -- Callable after `set local role` (the security migration, #16, removes the PUBLIC default).

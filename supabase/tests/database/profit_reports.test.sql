@@ -1,4 +1,38 @@
 begin;
+
+-- The dev seed (#21, #127) holds sales dated relative to now(), which can fall inside the
+-- date window asserted below. Remove its sales rows inside this transaction (rolled back at the
+-- end). The tables are append-only (`enable always` delete triggers): disable the user triggers,
+-- delete in foreign key order, then put every trigger back to its previous tgenabled state.
+create temp table seed_trigger_state on commit drop as
+  select c.oid::regclass as tbl, t.tgname, t.tgenabled
+  from pg_trigger t join pg_class c on c.oid = t.tgrelid
+  where not t.tgisinternal and c.oid in (
+    'public.refund_allocations'::regclass, 'public.refunds'::regclass,
+    'public.sale_line_shortfalls'::regclass, 'public.sale_line_allocations'::regclass,
+    'public.sale_lines'::regclass, 'public.sales'::regclass);
+alter table public.refund_allocations disable trigger user;
+alter table public.refunds disable trigger user;
+alter table public.sale_line_shortfalls disable trigger user;
+alter table public.sale_line_allocations disable trigger user;
+alter table public.sale_lines disable trigger user;
+alter table public.sales disable trigger user;
+delete from public.refund_allocations where refund_id::text like '5eed%';
+delete from public.refunds where id::text like '5eed%';
+delete from public.sale_line_shortfalls where sale_line_id::text like '5eed%';
+delete from public.sale_line_allocations where sale_line_id::text like '5eed%';
+delete from public.sale_lines where id::text like '5eed%';
+delete from public.sales where id::text like '5eed%';
+do $$
+declare r record;
+begin
+  for r in select * from seed_trigger_state loop
+    execute format('alter table %s %s trigger %I', r.tbl,
+      case r.tgenabled when 'D' then 'disable' when 'A' then 'enable always'
+        when 'R' then 'enable replica' else 'enable' end, r.tgname);
+  end loop;
+end
+$$;
 select plan(150);
 
 -- The security migration (#16) removes the PUBLIC execute default on new functions, so the
