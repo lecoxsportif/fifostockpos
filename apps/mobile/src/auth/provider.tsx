@@ -1,5 +1,6 @@
 import {
   createContext,
+  useMemo,
   useContext,
   useEffect,
   useSyncExternalStore,
@@ -7,7 +8,7 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import type { AuthService } from "./service";
-import type { Access, AuthState } from "./types";
+import type { Access, AuthState, DataLayerPort } from "./types";
 
 /** Where the "app came back to the foreground" event comes from (injected in tests). */
 export interface AppStateSource {
@@ -60,6 +61,13 @@ export function useAuthService(): AuthService {
 export function useAuthState(): AuthState {
   const service = useAuthService();
   return useSyncExternalStore(service.subscribe, service.getState);
+}
+
+/** The local data layer of a Cashier or Buyer; null when there is none. */
+export function useDataLayer(): DataLayerPort | null {
+  const service = useAuthService();
+  const state = useAuthState();
+  return useMemo(() => service.getDataLayer(), [service, state]);
 }
 
 /** The route a user belongs on. */

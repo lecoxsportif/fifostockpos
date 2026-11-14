@@ -173,7 +173,12 @@ export interface Env {
   clock: { ms: number };
   store: FakeStore;
   client: FakeClient;
-  layer: { connect: jest.Mock; clearLocalData: jest.Mock };
+  layer: {
+    connect: jest.Mock;
+    clearLocalData: jest.Mock;
+    watchPendingCount: jest.Mock;
+    failedUploads: { watch: jest.Mock };
+  };
   layerCreated: jest.Mock;
   service: AuthService;
 }
@@ -189,6 +194,17 @@ export function makeEnv(
     clearLocalData: jest.fn<Promise<void>, [{ discardPending?: boolean }?]>(
       async () => {},
     ),
+    // Default: call back at once with 0 and hand back an unsubscribe function.
+    watchPendingCount: jest.fn((cb: (n: number) => void) => {
+      cb(0);
+      return jest.fn();
+    }),
+    failedUploads: {
+      watch: jest.fn((cb: (rows: unknown[]) => void) => {
+        cb([]);
+        return jest.fn();
+      }),
+    },
   };
   const layerCreated = jest.fn();
   const service = createAuthService({

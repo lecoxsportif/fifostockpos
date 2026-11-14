@@ -55,6 +55,11 @@ export interface AuthService {
   refreshProfile(): Promise<ProfileRefreshResult>;
   /** The app came back to the foreground (throttled). */
   onForeground(): Promise<void>;
+  /**
+   * The one data layer instance `connect` uses; null for Admin, No access and
+   * signed-out users, who never get one.
+   */
+  getDataLayer(): DataLayerPort | null;
   /** The one long-lived session #23's data layer reads. */
   readonly session: AuthSession;
 }
@@ -189,7 +194,7 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     };
   }
 
-  const getDataLayer = (): DataLayerPort => {
+  const ensureDataLayer = (): DataLayerPort => {
     dataLayer ??= opts.createDataLayer(session);
     return dataLayer;
   };
@@ -221,7 +226,7 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
 
   function connectInBackground(): void {
     Promise.resolve()
-      .then(() => getDataLayer().connect())
+      .then(() => ensureDataLayer().connect())
       .catch((e: unknown) => {
         // Never log tokens or the profile; the error name is enough.
         console.warn(
@@ -386,7 +391,7 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     tokens = t;
     if (usesDataLayer(accessOf(cached.role, cached.active))) {
       try {
-        await getDataLayer().connect();
+        await ensureDataLayer().connect();
       } catch (e) {
         tokens = null;
         serverSignOut(t.accessToken);
@@ -433,7 +438,7 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
       // Only a Buyer may discard unsent records; a Cashier's sales are the ledger.
       const discard = opts2?.discardPending === true && p.role === "buyer";
       try {
-        const layer = getDataLayer();
+        const layer = ensureDataLayer();
         if (discard) await layer.clearLocalData({ discardPending: true });
         else await layer.clearLocalData();
       } catch (e) {
@@ -511,6 +516,11 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
       if (t - lastForegroundRefresh < PROFILE_REFRESH_MIN_INTERVAL_MS) return;
       lastForegroundRefresh = t;
       await refreshProfile();
+    },
+    getDataLayer() {
+      if (state.status !== "signedIn" || !usesDataLayer(state.access))
+        return null;
+      return ensureDataLayer();
     },
     session,
   };

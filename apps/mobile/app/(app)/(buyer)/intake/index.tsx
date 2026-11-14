@@ -1,5 +1,3 @@
-import { HomePlaceholder } from "../../../../src/auth/HomePlaceholder";
+import { IntakeHome } from "../../../../src/intake/IntakeHome";
 
-export default function IntakeHome() {
-  return <HomePlaceholder title="Intake home" />;
-}
+export default IntakeHome;

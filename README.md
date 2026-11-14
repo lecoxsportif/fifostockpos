@@ -248,3 +248,16 @@ Code: `apps/mobile/src/auth/` (logic and screens) and the routes in `apps/mobile
 - Routes (`app/`): `/sign-in`, `/pos` (Cashier), `/intake` (Buyer), `/admin` (Admin), `/no-access` (no role, no profile or inactive). Every user is sent to their own home from every other route, and signed-out users to `/sign-in`; the table is the test matrix in `src/auth/routes.test.tsx`.
 - Environment variables used: `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` (read in `src/db/config.ts` only).
 - To try it: sign in with the accounts of the "Seed data" table (the inactive one lands on "No access").
+
+### Mobile buyer intake (#27)
+
+Code: `apps/mobile/src/intake/` (`IntakeHome`, `usePendingSummary`, `PlaceholderScreen`). Screens reach the local data layer through `useDataLayer()` (`AuthService.getDataLayer()`, null for Admin, No access and signed-out users).
+
+| URL                   | File (under `apps/mobile/app/(app)/(buyer)/`) | Built by           |
+| --------------------- | --------------------------------------------- | ------------------ |
+| `/intake`             | `intake/index.tsx`                            | #27 (home, counts) |
+| `/intake/melchior`    | `intake/melchior/index.tsx`                   | #28                |
+| `/intake/makola`      | `intake/makola/index.tsx`                     | #29                |
+| `/intake/submissions` | `intake/submissions/index.tsx`                | #30                |
+
+Rule: #28, #29 and #30 replace `index.tsx`, keep the URL.

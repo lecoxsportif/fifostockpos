@@ -309,7 +309,11 @@ describe("D. landing screen per role", () => {
         if (other !== mine) expect(screen.queryByText(other)).toBeNull();
       expect(
         screen.getAllByRole("button").map((b) => b.props.accessibilityLabel),
-      ).toEqual(["Sign out"]);
+      ).toEqual(
+        role === "buyer"
+          ? ["Melchior", "Makola", "My submissions", "Sign out"]
+          : ["Sign out"],
+      );
     },
   );
 });

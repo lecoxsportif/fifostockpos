@@ -55,7 +55,10 @@ export interface KeyValueStore {
 /** A message means "blocked", null means "allowed". */
 export type SignOutBlocker = () => string | null | Promise<string | null>;
 
-export type DataLayerPort = Pick<DataLayer, "connect" | "clearLocalData">;
+export type DataLayerPort = Pick<
+  DataLayer,
+  "connect" | "clearLocalData" | "watchPendingCount" | "failedUploads"
+>;
 
 /** What is kept in secure storage under `fifostockpos.profile`. */
 export interface CachedProfile {
