@@ -1,5 +1,5 @@
 begin;
-select plan(1803);
+select plan(1855);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -419,6 +419,7 @@ create temp table m_funcs (name text primary key, anon_exec boolean, auth_exec b
 insert into m_funcs values
   ('approve_submission', false, true), ('reject_submission', false, true),
   ('resolve_flag', false, true), ('recalculate_shift', false, true),
+  ('admin_profit_report', false, true), ('admin_profit_report_items', false, true),
   ('close_shift', false, true), ('current_app_role', true, true),
   ('shift_totals', false, false), ('raise_cash_variance_flag', false, false),
   ('handle_new_user', false, false), ('purchase_submissions_before_write', false, false),
@@ -479,6 +480,26 @@ select pg_temp.f('recalculate_shift', 'execute unknown id', $q$select * from pub
   'ERR:42501:only an active admin can recalculate a shift',
   'ERR:42501:only an active admin can recalculate a shift', 'PF',
   'ERR:42501:only an active admin can recalculate a shift');
+select pg_temp.f('admin_profit_report', 'execute', $q$select * from public.admin_profit_report('range', '2026-11-01', '2026-11-30')$q$,
+  'ok:1', 'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report', 'PF',
+  'ERR:42501:only an active admin can read the profit report');
+select pg_temp.f('admin_profit_report', 'execute bad period', $q$select * from public.admin_profit_report('year', '2026-11-01', '2026-11-30')$q$,
+  'ERR:22023:period must be day, week, month or range', 'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report', 'PF',
+  'ERR:42501:only an active admin can read the profit report');
+select pg_temp.f('admin_profit_report_items', 'execute', $q$select * from public.admin_profit_report_items('2026-11-01', '2026-11-30')$q$,
+  'ok:2', 'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report', 'PF',
+  'ERR:42501:only an active admin can read the profit report');
+select pg_temp.f('admin_profit_report_items', 'execute end before start', $q$select * from public.admin_profit_report_items('2026-11-30', '2026-11-01')$q$,
+  'ERR:22023:end_date must not be before start_date', 'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report',
+  'ERR:42501:only an active admin can read the profit report', 'PF',
+  'ERR:42501:only an active admin can read the profit report');
 -- close_shift: only the owning cashier (c4, open shift) succeeds; any other principal with a
 -- role, Admin included, gets 42501; no role, inactive and service_role get a different message.
 select pg_temp.f('close_shift', 'execute', $q$select * from public.close_shift('51000000-0000-0000-0000-0000000000c4', 0)$q$,
