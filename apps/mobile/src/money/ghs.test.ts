@@ -94,3 +94,53 @@ describe("D5: formatGhs", () => {
     }
   });
 });
+
+describe("#29 D: parseGhs with the subject total paid", () => {
+  const TOTAL = {
+    empty: "Enter the total paid",
+    zero: "Total paid must be more than 0",
+    decimals: "Use at most 2 decimal places",
+    comma: "Do not use commas. Write 12.50",
+    large: "Total paid is too large",
+    format: "Enter the total paid as a number, for example 12.50",
+  };
+  it.each([
+    ["10.00", 1000],
+    ["10", 1000],
+    ["10.5", 1050],
+    [".5", 50],
+    ["0.01", 1],
+    [" 1250.00 ", 125000],
+    ["1.15", 115],
+    ["90071992547409.91", 9007199254740991],
+  ])("%j -> %i", (input, pesewas) => {
+    expect(parseGhs(input, "total paid")).toEqual({ ok: true, pesewas });
+  });
+  it.each([
+    ["", TOTAL.empty],
+    ["   ", TOTAL.empty],
+    ["0", TOTAL.zero],
+    ["0.00", TOTAL.zero],
+    [".0", TOTAL.zero],
+    ["12.505", TOTAL.decimals],
+    ["12.500", TOTAL.decimals],
+    ["1,250.00", TOTAL.comma],
+    ["12,50", TOTAL.comma],
+    ["90071992547409.92", TOTAL.large],
+    ["99999999999999999999", TOTAL.large],
+    ["-5", TOTAL.format],
+    ["+12", TOTAL.format],
+    ["abc", TOTAL.format],
+    [".", TOTAL.format],
+    ["1e3", TOTAL.format],
+    ["GHS 12", TOTAL.format],
+    ["₵12", TOTAL.format],
+    ["１２", TOTAL.format],
+  ])("%j -> %s", (input, error) => {
+    expect(parseGhs(input, "total paid")).toEqual({ ok: false, error });
+  });
+  it("the default subject keeps the unit cost texts", () => {
+    expect(parseGhs("")).toEqual({ ok: false, error: "Enter the unit cost" });
+    expect(parseGhs("0", "unit cost")).toEqual(parseGhs("0"));
+  });
+});

@@ -20,20 +20,35 @@ export const GHS_ERRORS = {
 
 const fail = (error: string): ParseGhsResult => ({ ok: false, error });
 
-export function parseGhs(input: string): ParseGhsResult {
+/** The error texts for what the amount is called; "unit cost" gives `GHS_ERRORS`. */
+function errorsFor(subject: string) {
+  const capital = subject.charAt(0).toUpperCase() + subject.slice(1);
+  return {
+    empty: `Enter the ${subject}`,
+    zero: `${capital} must be more than 0`,
+    decimals: GHS_ERRORS.decimals,
+    comma: GHS_ERRORS.comma,
+    large: `${capital} is too large`,
+    format: `Enter the ${subject} as a number, for example 12.50`,
+  };
+}
+
+/** `subject` only words the error texts, for example "total paid" (#29). */
+export function parseGhs(input: string, subject = "unit cost"): ParseGhsResult {
+  const errors = subject === "unit cost" ? GHS_ERRORS : errorsFor(subject);
   const text = input.trim();
-  if (text === "") return fail(GHS_ERRORS.empty);
-  if (text.includes(",")) return fail(GHS_ERRORS.comma);
+  if (text === "") return fail(errors.empty);
+  if (text.includes(",")) return fail(errors.comma);
   const match = /^([0-9]*)(?:\.([0-9]*))?$/.exec(text);
-  if (!match) return fail(GHS_ERRORS.format);
+  if (!match) return fail(errors.format);
   const whole = match[1] ?? "";
   const fraction = match[2] ?? "";
-  if (whole === "" && fraction === "") return fail(GHS_ERRORS.format);
-  if (fraction.length > 2) return fail(GHS_ERRORS.decimals);
+  if (whole === "" && fraction === "") return fail(errors.format);
+  if (fraction.length > 2) return fail(errors.decimals);
   const total =
     BigInt(whole === "" ? "0" : whole) * 100n + BigInt(fraction.padEnd(2, "0"));
-  if (total === 0n) return fail(GHS_ERRORS.zero);
-  if (total > MAX_BIG) return fail(GHS_ERRORS.large);
+  if (total === 0n) return fail(errors.zero);
+  if (total > MAX_BIG) return fail(errors.large);
   return { ok: true, pesewas: Number(total) };
 }
 

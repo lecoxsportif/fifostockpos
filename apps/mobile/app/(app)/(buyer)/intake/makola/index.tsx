@@ -1,5 +1,3 @@
-import { PlaceholderScreen } from "../../../../../src/intake/PlaceholderScreen";
+import { MakolaScreen } from "../../../../../src/intake/makola/MakolaScreen";
 
-export default function Screen() {
-  return <PlaceholderScreen title="Makola" />;
-}
+export default MakolaScreen;

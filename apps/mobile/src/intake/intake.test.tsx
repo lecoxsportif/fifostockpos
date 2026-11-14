@@ -16,24 +16,41 @@ import {
 import {
   resetCameraMock,
   setPermission,
-} from "../components/BarcodeScanner/testing/camera-mock";
+} from "../components/LiveCamera/testing/camera-mock";
 import { setAuthServiceForTests } from "../runtime";
 
-// #28: /intake/melchior is the scanner now, so it needs the camera mock.
+/* eslint-disable @typescript-eslint/no-require-imports */
+// #28: /intake/melchior is the scanner now, and #29: /intake/makola is the live
+// camera, so both need the camera mock (and the LiveCamera file and location mocks).
 jest.mock(
   "expo-camera",
-  () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require("../components/BarcodeScanner/testing/camera-mock").expoCameraMock,
+  () => require("../components/LiveCamera/testing/camera-mock").expoCameraMock,
 );
+jest.mock(
+  "expo-location",
+  () =>
+    require("../components/LiveCamera/testing/location-mock").expoLocationMock,
+);
+jest.mock(
+  "expo-file-system",
+  () =>
+    require("../components/LiveCamera/testing/files-mock").expoFileSystemMock,
+);
+jest.mock(
+  "expo-image-manipulator",
+  () =>
+    require("../components/LiveCamera/testing/manipulator-mock")
+      .expoManipulatorMock,
+);
+/* eslint-enable @typescript-eslint/no-require-imports */
 beforeEach(() => {
   resetCameraMock();
   setPermission("granted");
 });
 
-/** Waits for the screen of a route: the Melchior scanner, or a placeholder. */
+/** Waits for the screen of a route: a camera (Melchior, Makola), or a placeholder. */
 const arrived = (path: string) =>
-  path === "/intake/melchior"
+  path === "/intake/melchior" || path === "/intake/makola"
     ? screen.findByTestId("camera-preview")
     : screen.findByText("This screen is not built yet.");
 
@@ -145,7 +162,7 @@ describe("B. navigation", () => {
     ["Melchior", "/intake/melchior"],
     ["Makola", "/intake/makola"],
     ["My submissions", "/intake/submissions"],
-  ])("B: %s opens its placeholder and Back returns", async (name, path) => {
+  ])("B: %s opens its screen and leaving returns", async (name, path) => {
     await mountBuyer();
     await screen.findByText("Intake home");
     await press(name);
@@ -153,9 +170,11 @@ describe("B. navigation", () => {
     if (path === "/intake/melchior") {
       await press("Close scanner");
     }
-    expect(screen.getByRole("header", { name })).toBeTruthy();
+    // Makola opens its live camera, which has no heading (#29).
+    if (path !== "/intake/makola")
+      expect(screen.getByRole("header", { name })).toBeTruthy();
     expect(screen).toHavePathname(path);
-    await press("Back");
+    await press(path === "/intake/makola" ? "Cancel" : "Back");
     expect(await screen.findByText("Intake home")).toBeTruthy();
     expect(screen).toHavePathname("/intake");
   });
@@ -173,8 +192,16 @@ describe("B. navigation", () => {
     },
   );
 
-  it("B: a cold start on a placeholder, Back lands on /intake", async () => {
+  it("B: a cold start on the Makola camera, Cancel lands on /intake", async () => {
     await mountBuyer(undefined, "/intake/makola");
+    await screen.findByTestId("camera-preview");
+    await press("Cancel");
+    expect(await screen.findByText("Intake home")).toBeTruthy();
+    expect(screen).toHavePathname("/intake");
+  });
+
+  it("B: a cold start on a placeholder, Back lands on /intake", async () => {
+    await mountBuyer(undefined, "/intake/submissions");
     await screen.findByText("This screen is not built yet.");
     await press("Back");
     expect(await screen.findByText("Intake home")).toBeTruthy();

@@ -283,3 +283,14 @@ Code: `apps/mobile/src/intake/melchior/` (the route file is a thin wrapper), `sr
 - Barcode clash: a known barcode opens the known-item form; if the item syncs while the new-item form is open, Submit re-checks, saves nothing and switches to that item; if both buyers are offline the server answers 23505 and the item and its submission land in `failed_uploads` (#138 attaches it to the existing item).
 - Ids (`newId()` on the data layer) are made once when the form opens and reused for every press and retry. A new item and its submission are one local transaction (item first), so the home shows "2 waiting to upload".
 - No GPS (`gps_latitude` and `gps_longitude` null); `captured_at` is the device clock at save. Success goes to `/intake?saved=1`, which shows the confirmation once.
+
+### Mobile Makola intake (#29)
+
+Code: `apps/mobile/src/intake/makola/` (the route file is a thin wrapper). The photo queue, upload and gate are #140; this screen only calls `submissions.recordMakola`.
+
+- One route, `/intake/makola`; camera, form and item search are local state. Opening it opens `LiveCamera` at once. Until a photo is accepted no item, quantity or amount field exists. Cancel on the first camera leaves like the Melchior Back button (`router.back()`, or `router.replace("/intake")` on a cold start).
+- Retake: a new accepted photo replaces the old one and the old file is deleted then; Cancel inside the retake camera keeps the old photo and every value. `captured_at` and GPS come from the last accepted photo. No GPS is allowed (the form says so); the screen never reads location or files itself.
+- Item: the #28 `SearchStep` (active items only, first 50). Quantity uses `checkQuantity`; total paid uses `parseGhs(input, "total paid")` (zero is refused). The unit cost shown live is `makolaUnitCost` (BigInt, half up, the same as the database trigger); a unit cost of 0 is allowed with a notice.
+- Leaving without a save (Cancel, hardware Back, unmount) deletes the photo. After a save the queue owns the file. No draft is kept: a killed app leaves a file for #136 and the next visit starts at the camera.
+- One submission id per visit, made when the first photo is accepted, reused for every press, retry and retake. Submit checks that the photo file still exists and that the item is still active before saving.
+- Success goes to `/intake?saved=1` (the home shows the confirmation once). A waiting photo is already counted in `1 waiting to upload`: the gated submission is a queued row, so #35 needs no second count.
