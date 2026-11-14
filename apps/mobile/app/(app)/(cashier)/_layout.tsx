@@ -1,5 +1,10 @@
 import { RoleGroupLayout } from "../../../src/auth/guards";
+import { CartProvider } from "../../../src/pos/cart";
 
 export default function POSLayout() {
-  return <RoleGroupLayout role="cashier" />;
+  return (
+    <CartProvider>
+      <RoleGroupLayout role="cashier" />
+    </CartProvider>
+  );
 }

@@ -1,5 +1,5 @@
-import { HomePlaceholder } from "../../../../src/auth/HomePlaceholder";
+import { PosScreen } from "../../../../src/pos/PosScreen";
 
 export default function POSHome() {
-  return <HomePlaceholder title="POS home" />;
+  return <PosScreen />;
 }
