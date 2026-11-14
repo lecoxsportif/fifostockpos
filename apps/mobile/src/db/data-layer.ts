@@ -194,6 +194,12 @@ const MY_SUBMISSIONS_SQL = `SELECT s.*, i.name AS item_name
   WHERE s.buyer_id = ?
   ORDER BY replace(substr(s.captured_at, 1, 19), 'T', ' ') DESC, s.id`;
 
+/** Shared by `shifts.current()` and `shifts.watchCurrent()`: the open row, latest first. */
+const CURRENT_SHIFT_SQL = `SELECT id, opened_at, opening_float, closed_at, counted_cash
+  FROM shifts WHERE closed_at IS NULL
+  ORDER BY replace(substr(opened_at, 1, 19), 'T', ' ') DESC, id
+  LIMIT 1`;
+
 const mapFailed = (r: Row): FailedUploadRow => ({
   id: String(r.id),
   tableName: String(r.table_name),
@@ -450,6 +456,22 @@ export function createDataLayer(options: DataLayerOptions) {
       });
       await guardOwner();
       await db.writeTransaction(async (tx) => {
+        const sameId = await tx.getAll("SELECT id FROM shifts WHERE id = ?", [
+          id,
+        ]);
+        if (sameId.length > 0) {
+          throw new ValidationError([
+            { path: ["id"], message: "shift already exists" },
+          ]);
+        }
+        const open = await tx.getAll(
+          "SELECT id FROM shifts WHERE closed_at IS NULL LIMIT 1",
+        );
+        if (open.length > 0) {
+          throw new ValidationError([
+            { path: ["shift"], message: "a shift is already open" },
+          ]);
+        }
         await tx.execute(
           "INSERT INTO shifts (id, opened_at, opening_float, created_at) VALUES (?, ?, ?, ?)",
           [id, openedAt, input.openingFloat, openedAt],
@@ -488,6 +510,21 @@ export function createDataLayer(options: DataLayerOptions) {
       }
       await guardOwner();
       await db.writeTransaction(async (tx) => {
+        // Read again inside the transaction so two closes cannot both pass.
+        const fresh = await tx.getAll(
+          "SELECT closed_at FROM shifts WHERE id = ?",
+          [shift.id],
+        );
+        if (fresh.length === 0) {
+          throw new ValidationError([
+            { path: ["shiftId"], message: "shift not found on this phone" },
+          ]);
+        }
+        if (fresh[0]!.closed_at !== null && fresh[0]!.closed_at !== undefined) {
+          throw new ValidationError([
+            { path: ["shiftId"], message: "shift is already closed" },
+          ]);
+        }
         await tx.execute(
           "UPDATE shifts SET closed_at = ?, counted_cash = ? WHERE id = ?",
           [closedAt, shift.countedCash ?? input.countedCash, shift.id],
@@ -503,11 +540,48 @@ export function createDataLayer(options: DataLayerOptions) {
 
     /** The shift that is open on this phone, if any. */
     async current(): Promise<Shift | null> {
-      const row = await getOne(
-        "SELECT * FROM shifts WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1",
-        [],
-      );
+      const row = await getOne(CURRENT_SHIFT_SQL, []);
       return row ? mapShift(row) : null;
+    },
+
+    /**
+     * Live `current()`: calls `cb` with the open shift (or null), then after every
+     * change. Errors go to `onError` and keep the previous value.
+     */
+    watchCurrent(
+      cb: (shift: Shift | null) => void,
+      onError?: (e: Error) => void,
+    ): () => void {
+      const controller = new AbortController();
+      const report = (e: unknown) => {
+        if (controller.signal.aborted) return;
+        onError?.(e instanceof Error ? e : new Error(String(e)));
+      };
+      try {
+        db.watch(
+          CURRENT_SHIFT_SQL,
+          [],
+          {
+            onResult: (rows) => {
+              if (controller.signal.aborted) return;
+              let shift: Shift | null;
+              try {
+                shift = rows[0] ? mapShift(rows[0]) : null;
+              } catch (e) {
+                report(e);
+                return;
+              }
+              cb(shift);
+            },
+            onError: report,
+          },
+          { signal: controller.signal },
+        );
+      } catch (error) {
+        controller.abort(); // nothing may be left running
+        throw error;
+      }
+      return () => controller.abort();
     },
   };
 

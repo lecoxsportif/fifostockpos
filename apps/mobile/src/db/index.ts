@@ -3,6 +3,7 @@ export type {
   DataLayerOptions,
   MySubmissionRow,
   SellableItem,
+  Shift,
 } from "./data-layer";
 export type { FailedUploadRow } from "./connector";
 export {

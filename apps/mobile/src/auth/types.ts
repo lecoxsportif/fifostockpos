@@ -58,7 +58,12 @@ export type SignOutBlocker = () => string | null | Promise<string | null>;
 /** What screens may use. Deliberately has no `items.priceState`. */
 export type DataLayerPort = Pick<
   DataLayer,
-  "connect" | "clearLocalData" | "watchPendingCount" | "failedUploads" | "newId"
+  | "connect"
+  | "clearLocalData"
+  | "watchPendingCount"
+  | "failedUploads"
+  | "newId"
+  | "status"
 > & {
   items: Pick<DataLayer["items"], "findByBarcode" | "search" | "get">;
   sellable: Pick<DataLayer["sellable"], "watch" | "findByBarcode">;
@@ -67,6 +72,10 @@ export type DataLayerPort = Pick<
     "record" | "recordMakola" | "watchMine" | "retryFailedPhoto"
   >;
   photoUploads: Pick<DataLayer["photoUploads"], "watch">;
+  shifts: Pick<
+    DataLayer["shifts"],
+    "open" | "close" | "current" | "watchCurrent"
+  >;
 };
 
 /** What is kept in secure storage under `fifostockpos.profile`. */

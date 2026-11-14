@@ -26,6 +26,7 @@ interface Watcher {
   sql: string;
   params: unknown[];
   onResult: (rows: Row[]) => void;
+  onError?: (e: Error) => void;
   signal?: AbortSignal;
 }
 
@@ -51,6 +52,8 @@ export class FakeDatabase implements LocalDatabase {
   failClear: Error | null = null;
   /** Set to make the queue reads (getQueuedIds, watchQueuedIds) reject while set. */
   failReads: Error | null = null;
+  /** Set to make `watch` throw on start while set. */
+  failWatch: Error | null = null;
 
   constructor() {
     this.sqlite.function("uuid", () => randomUUID());
@@ -154,14 +157,30 @@ export class FakeDatabase implements LocalDatabase {
     handler: { onResult: (rows: Row[]) => void; onError?: (e: Error) => void },
     options?: WatchOptions,
   ): void {
+    if (this.failWatch !== null) throw this.failWatch;
     const watcher: Watcher = {
       sql,
       params,
       onResult: handler.onResult,
+      onError: handler.onError,
       signal: options?.signal,
     };
     this.watchers.add(watcher);
     queueMicrotask(() => this.deliver(watcher));
+  }
+
+  /** Calls the `onError` of every live (not aborted) watcher, like a failed re-query. */
+  emitWatchError(error: Error): void {
+    for (const w of [...this.watchers]) {
+      if (!w.signal?.aborted) w.onError?.(error);
+    }
+  }
+
+  /** Number of live `watch` subscriptions (aborted ones do not count). */
+  get liveWatcherCount(): number {
+    let n = 0;
+    for (const w of this.watchers) if (!w.signal?.aborted) n++;
+    return n;
   }
 
   watchPendingCount(cb: (count: number) => void, options?: WatchOptions): void {
