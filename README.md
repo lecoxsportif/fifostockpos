@@ -59,7 +59,7 @@ Settings from the repo:
 
 Editors:
 
-- VS Code: install the [EditorConfig](https://marketplace.visualstudio.com/items?itemName=EditorConfig.EditorConfig) and [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) extensions
+- VS Code: the repo recommends the [EditorConfig](https://marketplace.visualstudio.com/items?itemName=EditorConfig.EditorConfig) and [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) extensions through `.vscode/extensions.json`. Accept the install prompt when you open the folder
 - JetBrains IDEs: read `.editorconfig` natively. Enable Prettier in Settings > Languages & Frameworks > JavaScript > Prettier
 - Vim and Neovim: Vim needs an [EditorConfig plugin](https://github.com/editorconfig/editorconfig-vim). Neovim 0.9 and later reads `.editorconfig` natively
 
