@@ -1,0 +1,50 @@
+# PowerSync Service for LOCAL DEVELOPMENT ONLY (issue #22). All secrets here are fake.
+# Start with `pnpm powersync:start` (it prepares the source database first).
+name: fifostockpos-powersync
+
+services:
+  powersync:
+    image: journeyapps/powersync-service:1.28.3
+    container_name: fifostockpos_powersync
+    depends_on:
+      powersync-storage:
+        condition: service_healthy
+    command: ["start"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/config.yaml
+      PS_DATA_SOURCE_URI: postgresql://powersync_role:powersync-local-fake-password@supabase_db_fifostockpos:5432/postgres
+      PS_STORAGE_URI: postgresql://postgres:powersync-storage-fake@powersync-storage:5432/powersync_storage
+      PS_JWKS_URI: http://supabase_kong_fifostockpos:8000/auth/v1/.well-known/jwks.json
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - ./sync-config.yaml:/config/sync-config.yaml:ro
+    networks:
+      - supabase
+      - default
+    restart: unless-stopped
+
+  powersync-storage:
+    image: postgres:17
+    container_name: fifostockpos_powersync_storage
+    environment:
+      POSTGRES_PASSWORD: powersync-storage-fake
+      POSTGRES_DB: powersync_storage
+    volumes:
+      - powersync_storage_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d powersync_storage"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - default
+
+networks:
+  supabase:
+    name: supabase_network_fifostockpos
+    external: true
+
+volumes:
+  powersync_storage_data:

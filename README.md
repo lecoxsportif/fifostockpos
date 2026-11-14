@@ -170,3 +170,60 @@ The data: three items (`Rice 50kg`, `Tomato Paste 400g` and `Sugar 1kg`, the las
 - Sign-up is closed (`[auth] enable_signup = false`, no anonymous sign-ins, minimum password length 8); accounts are created with the service key (#44). Do not set `enable_signup = false` under `[auth.email]`: this CLI turns it into "email provider disabled", which also blocks password sign-in.
 - `pnpm test:auth` (`scripts/auth-e2e.mjs`) checks the config, sign-up, sign-in, the inactive user and the seed against the running stack. It refuses to run unless `API_URL` is `localhost`, `127.0.0.1` or `[::1]` on port 54321, and removes every user it creates.
 - `supabase test db` does not reset the database, so the seed is present when the pgTAP tests run; `security_matrix.test.sql`, `profit_reports.test.sql` and `items.test.sql` remove the seed (the removal blocks now cover the sales tables, flags and shifts) inside their own transactions.
+
+## PowerSync (local development only)
+
+The PowerSync Service sends each phone the rows and columns its role may see. Here it runs in Docker against the local Supabase database (#22). Production setup is #47.
+
+Needs: Docker, `supabase start` running, and `supabase db reset` done once (it creates the `powersync` publication and the data the checks expect). No npm dependency was added: the scripts use Node built-ins and the `docker` CLI, and the two images below are not npm packages. The mobile SDK (`@powersync/*`) belongs to #23.
+
+```sh
+pnpm powersync:start   # prepare the database, start the containers, wait for http://127.0.0.1:8080
+pnpm powersync:stop    # stop the containers, keep the storage volume
+pnpm powersync:reset   # stop the containers and delete the storage volume
+pnpm test:powersync    # scripts/powersync-e2e.mjs: sync content, deactivation, upload path
+```
+
+After `supabase db reset` run `pnpm powersync:reset`, then `pnpm powersync:start`. A reset recreates the source database and drops the replication slot, so the storage volume is stale. After editing `powersync/config.yaml` or `powersync/sync-config.yaml`, run `docker compose -f powersync/docker-compose.yml restart powersync` (the files are mounted, not copied).
+
+`pnpm powersync:start` checks that `supabase_db_fifostockpos` is running and that `wal_level` is `logical`, applies `powersync/setup.sql`, runs `docker compose up -d` and waits up to 60 seconds. A failing step is named and the exit code is non-zero. Running it twice is safe.
+
+| Container                        | Image                                  | What it is                                                           | Port                      |
+| -------------------------------- | -------------------------------------- | -------------------------------------------------------------------- | ------------------------- |
+| `fifostockpos_powersync`         | `journeyapps/powersync-service:1.28.3` | the sync service (tag chosen 2026-11-14, the latest stable that day) | 8080, on `127.0.0.1` only |
+| `fifostockpos_powersync_storage` | `postgres:17`                          | PowerSync bucket storage, a second Postgres with a named volume      | none published            |
+
+The service reaches the source database and Auth over the Supabase CLI network `supabase_network_fifostockpos` (`supabase_db_fifostockpos:5432`, `supabase_kong_fifostockpos:8000`); the `host.docker.internal` fallback was not needed. All passwords in `powersync/` (the `powersync_role` login and the storage database) are fake and local.
+
+Files: `powersync/docker-compose.yml`, `powersync/config.yaml` (service), `powersync/sync-config.yaml` (Sync Streams, edition 3), `powersync/setup.sql` (replication role and grants, refuses to run off the local stack), and the migration `supabase/migrations/20261114150000_powersync_publication.sql` (publication `powersync`; no role or secret, so #47 can apply it unchanged).
+
+### Security: the sync config is the boundary
+
+`powersync_role` has `REPLICATION` and `BYPASSRLS`, so row-level security protects nothing on the download path. A phone gets exactly what `sync-config.yaml` selects. Every stream names its columns, auto-subscribes (the phone sends no parameters) and carries a guard read from `profiles`: `auth.user_id() IN (SELECT id FROM profiles WHERE role = 'cashier' AND active)` (or `'buyer'`). The service accepts this form, a subquery condition that is not a column of the queried table, as written; `sale_lines` uses `sale_id IN (SELECT id FROM sales WHERE cashier_id = auth.user_id())`. Role and `active` come from the database, not the token. `profiles` is replicated but never sent. Admin has no stream, and neither has a user with no role, no profile or an inactive profile.
+
+- Cashier receives active `items`, `item_price_state` (price and stock state, no cost) for active items, and their own `shifts` (the six `my_shifts` columns only, never the expected cash or variance), `sales`, `sale_lines` and `refunds`. A sale line may point at an item that is now inactive and so not on the phone; screens must cope.
+- Buyer receives every `items` row (inactive too, for the barcode clash check) without price, and their own `purchase_submissions`.
+- Never published: `inventory_batches`, `sale_line_allocations`, `sale_line_shortfalls`, `refund_allocations`, `flags`, `purchase_photos`. `pnpm test:powersync` fails when a table exists that is in neither list.
+
+How long a deactivated user keeps data: on a fresh connection, none (within milliseconds of the change on a local stack). On an already open stream the service sends a checkpoint that removes the data right after the profile change (observed by `pnpm test:powersync`). If that ever stopped holding, the limit would be the token lifetime, at most one hour. #44 revokes sessions so no new token is issued. An offline phone keeps its local copy until it next connects or the app signs out; remote wipe is #77.
+
+### Token validation
+
+The local GoTrue signs tokens with ES256 (checked in the test), so `client_auth` uses `jwks_uri` of the local Auth service, not the shared secret. Accepted audience: `authenticated`. A changed payload, a token signed with another key, an expired token and a wrong `aud` all get 401 with no data. GoTrue cannot issue an expired or wrong-audience token, so `config.yaml` also trusts a fake local test key (kid `powersync-local-test`, public half only); the check script holds the private half. Do not copy it into a deployed config.
+
+### What the stream looks like (for #23)
+
+`POST http://127.0.0.1:8080/sync/stream` with `Authorization: Token <access_token>` and body `{"buckets":[],"raw_data":true,"client_id":"<uuid>"}` answers `application/x-ndjson`, one JSON object per line: `checkpoint`, `data` (`bucket`, and `data[]` entries with `op` PUT or REMOVE, `object_type`, `object_id` and `data` as a JSON string), `checkpoint_complete`, later `checkpoint_diff`. Readiness: `GET /probes/readiness`.
+
+Numbers: every Postgres `numeric` column (pesewas, quantities, prices) arrives as a JSON string (`"56000"`). The app must convert with `Number()` before use; money stays integer pesewas.
+
+### Upload contract (the phone writes through Supabase, never through PowerSync)
+
+Uploads use the user's own token against PostgREST and are held to the #16 policies. `pnpm test:powersync` verifies each rule below using only re-sends of seeded rows:
+
+- Sales, sale lines, refunds and submissions: `POST /rest/v1/<table>?on_conflict=id` with `Prefer: resolution=ignore-duplicates,return=minimal`. A re-send is 201 and adds nothing. The server overwrites the owner column.
+- Shifts: send a plain insert (no `on_conflict`, `Prefer: return=minimal`, only `id, opened_at, opening_float`). A Cashier has no select on `shifts`, so a conflict target is refused 403 `42501`. Treat 409 `23505` with `shifts_pkey` in the message as already uploaded. Any other 23505 (`shifts_one_open_per_cashier`) is a permanent rejection, so a second open shift with another id is not mistaken for a re-send. If #119 picks another option, that issue updates this.
+- PATCH and DELETE on `sales`, `sale_lines`, `refunds` and `shifts` are refused (403 `42501`): the connector must treat any PATCH or DELETE operation as a permanent rejection (never retry) and must not upload a PUT as `merge-duplicates`.
+- A Cashier cannot write for another Cashier (their sale id re-sent by Cashier B adds nothing, a line for another's sale is 403 `42501`). A deactivated Cashier is refused 403 `42501`.
+- Buyer-created items upload `created_by` = the buyer, `active` true and thresholds 0, or RLS refuses them 403 `42501`. Re-sending the seeded buyer-created item with those values, `on_conflict=id` and `ignore-duplicates` is 201 and adds nothing; a plain insert is 409 `23505` on `items_pkey`.
+- Photos go to Storage, not through PowerSync, at `<buyer id>/<submission id>.<ext>`. A 409 `Duplicate` in the JSON body `statusCode` means already uploaded; `x-upsert` is denied (#19, `scripts/storage-e2e.mjs`).

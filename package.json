@@ -14,6 +14,10 @@
     "test:storage": "node scripts/storage-e2e.mjs",
     "test:auth": "node scripts/auth-e2e.mjs",
     "test:photos": "node scripts/photo-integrity-e2e.mjs",
+    "test:powersync": "node scripts/powersync-e2e.mjs",
+    "powersync:start": "node scripts/powersync.mjs start",
+    "powersync:stop": "node scripts/powersync.mjs stop",
+    "powersync:reset": "node scripts/powersync.mjs reset",
     "format": "prettier --write ."
   },
   "devDependencies": {

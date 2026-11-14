@@ -1,0 +1,67 @@
+# PowerSync Sync Streams (edition 3) for LOCAL DEVELOPMENT (issue #22).
+# THIS FILE IS THE SECURITY BOUNDARY of the download path: the replication role bypasses
+# row-level security, so a phone gets exactly what is selected here. Every stream names its
+# columns (never *), carries a role guard read from public.profiles, and auto-subscribes.
+# profiles is replicated to the service but never sent to a phone. Admin has no stream.
+config:
+  edition: 3
+
+streams:
+  cashier_items:
+    auto_subscribe: true
+    query: >-
+      SELECT id, name, barcode, unit, active FROM items
+      WHERE active
+      AND auth.user_id() IN (SELECT id FROM profiles WHERE role = 'cashier' AND active)
+
+  cashier_item_price_state:
+    auto_subscribe: true
+    query: >-
+      SELECT item_id AS id, current_price, stock_state FROM item_price_state
+      WHERE item_id IN (SELECT id FROM items WHERE active)
+      AND auth.user_id() IN (SELECT id FROM profiles WHERE role = 'cashier' AND active)
+
+  cashier_shifts:
+    auto_subscribe: true
+    query: >-
+      SELECT id, opened_at, opening_float, closed_at, counted_cash, created_at FROM shifts
+      WHERE cashier_id = auth.user_id()
+      AND auth.user_id() IN (SELECT id FROM profiles WHERE role = 'cashier' AND active)
+
+  cashier_sales:
+    auto_subscribe: true
+    query: >-
+      SELECT id, cashier_id, shift_id, device_time, payment_method, payment_reference, created_at
+      FROM sales
+      WHERE cashier_id = auth.user_id()
+      AND auth.user_id() IN (SELECT id FROM profiles WHERE role = 'cashier' AND active)
+
+  cashier_sale_lines:
+    auto_subscribe: true
+    query: >-
+      SELECT id, sale_id, item_id, quantity, charged_unit_price FROM sale_lines
+      WHERE sale_id IN (SELECT id FROM sales WHERE cashier_id = auth.user_id())
+      AND auth.user_id() IN (SELECT id FROM profiles WHERE role = 'cashier' AND active)
+
+  cashier_refunds:
+    auto_subscribe: true
+    query: >-
+      SELECT id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time, created_at
+      FROM refunds
+      WHERE cashier_id = auth.user_id()
+      AND auth.user_id() IN (SELECT id FROM profiles WHERE role = 'cashier' AND active)
+
+  buyer_items:
+    auto_subscribe: true
+    query: >-
+      SELECT id, name, barcode, unit, active FROM items
+      WHERE auth.user_id() IN (SELECT id FROM profiles WHERE role = 'buyer' AND active)
+
+  buyer_purchase_submissions:
+    auto_subscribe: true
+    query: >-
+      SELECT id, mode, item_id, quantity, unit_cost, total_paid, photo_path, buyer_id,
+      captured_at, gps_latitude, gps_longitude, status, rejection_reason, created_at
+      FROM purchase_submissions
+      WHERE buyer_id = auth.user_id()
+      AND auth.user_id() IN (SELECT id FROM profiles WHERE role = 'buyer' AND active)

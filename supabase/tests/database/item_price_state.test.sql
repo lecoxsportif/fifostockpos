@@ -115,9 +115,11 @@ select is_empty($$ select 1 from pg_class c cross join lateral aclexplode(coales
   where c.oid = 'public.item_price_state'::regclass and a.grantee = 0 $$,
   'PUBLIC has no privilege on the table');
 select ok(has_table_privilege('service_role', 'public.item_price_state', 'select'), 'service_role can read the table');
-select is_empty($$ select 1 from pg_publication_tables where tablename = 'item_price_state' $$,
-  'the table is in no publication');
-select is_empty($$ select 1 from pg_roles where rolname = 'powersync_role' $$, 'no replication role is created');
+-- #22 publishes it, for PowerSync only.
+select is((select string_agg(pubname::text, ',') from pg_publication_tables where tablename = 'item_price_state'),
+  'powersync', 'the table is in the powersync publication and no other');
+select is_empty($$ select 1 from pg_publication where pubname = 'powersync' and puballtables $$,
+  'the powersync publication is not FOR ALL TABLES');
 
 -- Functions
 select is((select count(*)::int from pg_proc where oid in (

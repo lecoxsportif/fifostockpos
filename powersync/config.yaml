@@ -1,0 +1,38 @@
+# PowerSync Service config for LOCAL DEVELOPMENT ONLY (issue #22).
+# Secrets come only through !env variables set in docker-compose.yml.
+telemetry:
+  disable_telemetry_sharing: true
+
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_DATA_SOURCE_URI
+      sslmode: disable
+
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_URI
+  sslmode: disable
+
+port: 8080
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  # Local GoTrue signs with ES256 (assumption A2), so keys come from its JWKS endpoint.
+  jwks_uri: !env PS_JWKS_URI
+  audience:
+    - authenticated
+  # LOCAL TEST KEY (public half only). The check script holds the matching private half, which
+  # is fake and published, and uses it to sign tokens with an expired exp or a wrong aud: GoTrue
+  # cannot be made to issue those. Do not copy this key into any deployed config (#47).
+  jwks:
+    keys:
+      - kty: EC
+        crv: P-256
+        alg: ES256
+        kid: powersync-local-test
+        use: sig
+        x: 7cq7_dDvWaYtfxob_UcITa4KFJxcj11SjdD2XzElCO4
+        y: keOQDPEtoTQioQUhZlUYi_y1J5FKarPPgfqzUVA_RVQ
