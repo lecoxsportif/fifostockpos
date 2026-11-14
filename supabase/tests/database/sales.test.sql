@@ -57,7 +57,7 @@ select is((select confdeltype::text from pg_constraint where conrelid = 'public.
 select is((select confdeltype::text from pg_constraint where conrelid = 'public.sale_lines'::regclass and contype = 'f' and confrelid = 'public.sales'::regclass), 'r', 'sale FK is on delete restrict');
 select is((select confdeltype::text from pg_constraint where conrelid = 'public.sale_lines'::regclass and contype = 'f' and confrelid = 'public.items'::regclass), 'r', 'item FK is on delete restrict');
 select is((select count(*)::int from pg_constraint where conrelid = 'public.sales'::regclass and contype = 'f'), 1, 'sales has no foreign key besides cashier_id (shift_id has none, see #107)');
-select hasnt_table('public', 'shifts', 'this task does not create a shifts table');
+select has_table('public', 'shifts', 'the shifts table exists (added by #15)');
 select has_index('public', 'sales', 'sales_cashier_id_idx', array['cashier_id'], 'index on sales (cashier_id)');
 select has_index('public', 'sales', 'sales_shift_id_idx', array['shift_id'], 'index on sales (shift_id)');
 select has_index('public', 'sales', 'sales_device_time_idx', array['device_time'], 'index on sales (device_time)');
