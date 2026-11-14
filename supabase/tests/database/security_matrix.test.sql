@@ -6,7 +6,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2027);
+select plan(2100);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -352,6 +352,19 @@ select pg_temp.s('purchase_photos', 'update', $q$update public.purchase_photos s
 select pg_temp.s('purchase_photos', 'delete', 'delete from public.purchase_photos', null,
   'P', 'P', 'P', 'P', 'P', null);
 
+-- item_price_state (#128): derived table for the sync service; no API role may touch it (the c4
+-- column is passed explicitly, otherwise the cell is skipped). service_role and the owner can
+-- read it: one row per fixture item. Their insert, update and delete are not asserted.
+select pg_temp.s('item_price_state', 'select', 'select * from public.item_price_state', 3,
+  'P', 'P', 'P', 'P', 'P', 'ok:3', 'P');
+select pg_temp.s('item_price_state', 'insert',
+  $q$insert into public.item_price_state (item_id, stock_state) values (gen_random_uuid(), 'out')$q$, null,
+  'P', 'P', 'P', 'P', 'P', null, 'P');
+select pg_temp.s('item_price_state', 'update', $q$update public.item_price_state set stock_state = 'ok'$q$, null,
+  'P', 'P', 'P', 'P', 'P', null, 'P');
+select pg_temp.s('item_price_state', 'delete', 'delete from public.item_price_state', null,
+  'P', 'P', 'P', 'P', 'P', null, 'P');
+
 -- views
 select pg_temp.s('my_shifts', 'select',
   'select id, opened_at, opening_float, closed_at, counted_cash, created_at from public.my_shifts', 9,
@@ -398,7 +411,7 @@ select pg_temp.s('admin_shopping_list', 'update', $q$update public.admin_shoppin
 select pg_temp.s('admin_shopping_list', 'delete', 'delete from public.admin_shopping_list', null,
   'PV', 'PV', 'PV', 'PV', 'PV', null);
 
--- TRUNCATE, with and without cascade, on all 13 tables: P for everyone but the owner and
+-- TRUNCATE, with and without cascade, on all 14 tables: P for everyone but the owner and
 -- service_role. The append-only tables also stop those two (statement triggers, 23000).
 select pg_temp.s(t, 'truncate' || x,
   'truncate public.' || t || x, null, 'P', 'P', 'P', 'P', 'P',
@@ -407,7 +420,7 @@ select pg_temp.s(t, 'truncate' || x,
     then 'ERR:23000:' || t || ' is append-only' end)
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
-  'refund_allocations', 'shifts', 'purchase_photos']) t, unnest(array['', ' cascade']) x;
+  'refund_allocations', 'shifts', 'purchase_photos', 'item_price_state']) t, unnest(array['', ' cascade']) x;
 
 -- Exceptions to the column rule: the profiles row of a user with no profile or no sub does
 -- not exist, so "own" is 0 rows for them.
@@ -449,7 +462,8 @@ insert into m_funcs values
   ('pending_purchase_photos', false, false), ('record_purchase_photo_hash', false, false),
   ('record_purchase_photo_failure', false, false), ('check_pending_purchase_photos', false, false),
   ('check_purchase_photo', false, false), ('purchase_photos_record_upload', false, false),
-  ('purchase_submissions_check_photo', false, false), ('purchase_photos_guard_update', false, false);
+  ('purchase_submissions_check_photo', false, false), ('purchase_photos_guard_update', false, false),
+  ('item_price_state_refresh', false, false), ('item_price_state_sync', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
 -- function itself before any id lookup, so an unknown id still gives 42501 and not P0002.
@@ -619,7 +633,7 @@ insert into m_rels values
   ('profiles', 'r'), ('items', 'r'), ('purchase_submissions', 'r'), ('inventory_batches', 'r'),
   ('sales', 'r'), ('sale_lines', 'r'), ('sale_line_allocations', 'r'),
   ('sale_line_shortfalls', 'r'), ('flags', 'r'), ('refunds', 'r'), ('refund_allocations', 'r'),
-  ('shifts', 'r'), ('purchase_photos', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
+  ('shifts', 'r'), ('purchase_photos', 'r'), ('item_price_state', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
   ('item_prices', 'v'), ('admin_low_stock', 'v'), ('admin_shopping_list', 'v');
 
 -- (object, grantee, privilege, column); column null = table-level. anon, public: none.
@@ -683,9 +697,9 @@ insert into m_policies values
 -- RLS on for every table, off for none, and the check can fail.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity $$,
-  'RLS is on for all 13 tables');
+  'RLS is on for all 14 tables');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind in ('r','p')), 13, 'there are exactly 13 tables');
+  where n.nspname = 'public' and c.relkind in ('r','p')), 14, 'there are exactly 14 tables');
 alter table public.items disable row level security;
 select is((select string_agg(c.relname::text, ',') from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity),
@@ -808,6 +822,10 @@ select is_empty($$ select column_name from information_schema.columns
   where table_schema = 'public' and table_name = 'items'
     and column_name ~ 'cost|price|margin|profit' $$,
   'items has no cost, price, margin or profit column');
+select is_empty($$ select column_name from information_schema.columns
+  where table_schema = 'public' and table_name = 'item_price_state'
+    and column_name ~ 'cost|quantity|stock$|batch|threshold|target|margin|profit' $$,
+  'item_price_state has no cost, quantity, stock, batch, threshold, target, margin or profit column');
 
 -- ======================================================================================
 -- C and D. One assertion per matrix cell
@@ -823,7 +841,7 @@ select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid
     and (has_table_privilege('anon', c.oid, 'references') or has_table_privilege('anon', c.oid, 'trigger')
       or has_table_privilege('authenticated', c.oid, 'references')
       or has_table_privilege('authenticated', c.oid, 'trigger')) $$,
-  'REFERENCES and TRIGGER are P for anon and authenticated on all 13 tables');
+  'REFERENCES and TRIGGER are P for anon and authenticated on all 14 tables');
 
 -- ======================================================================================
 -- E and F. Awkward cases

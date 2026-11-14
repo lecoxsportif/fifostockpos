@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(35);
 
 -- The dev seed (#21, supabase/seed.sql). `supabase test db` does not reset, so the seed is
 -- present when this file runs; this file does not delete it.
@@ -75,7 +75,31 @@ select results_eq(
   'item_prices: Rice 52000 ok, Tomato Paste null out');
 select is((select count(*)::int from public.item_prices), 2, 'two priced items');
 
+-- item_price_state (#128): kept by triggers; read as the owner (no API role may read it)
 reset role;
+select is((select count(*)::int from public.item_price_state where item_id::text like '5eed1000-%'), 2, 'item_price_state has a row for each of the two seed items');
+select results_eq(
+  $$ select i.name, s.current_price::int, s.stock_state from public.item_price_state s join public.items i on i.id = s.item_id
+     where s.item_id::text like '5eed1000-%' order by i.name $$,
+  $$ values ('Rice 50kg'::text, 52000, 'ok'::text), ('Tomato Paste 400g'::text, null::int, 'out'::text) $$,
+  'item_price_state: Rice 52000 ok (stock 32, threshold 10), Tomato Paste null out');
+select is_empty(
+  $$ select s.item_id from public.item_price_state s
+     where s.item_id not in (select id from public.items) $$,
+  'item_price_state has no orphan row');
+select set_config('request.jwt.claims',
+  '{"sub":"5eed0000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+set local role authenticated;
+create temp table seed_view on commit drop as select id, current_price, stock_state from public.item_prices;
+reset role;
+select is_empty(
+  $$ select coalesce(v.id, s.item_id) from seed_view v
+     full join (select p.item_id, p.current_price, p.stock_state from public.item_price_state p
+       join public.items i on i.id = p.item_id where i.active) s on s.item_id = v.id
+     where v.id is null or s.item_id is null
+       or v.current_price is distinct from s.current_price or v.stock_state is distinct from s.stock_state $$,
+  'on the seeded database item_price_state equals item_prices for every active item');
+
 select is((select count(*)::int from public.inventory_batches), 2, 'only the two seed batches exist');
 select is((select count(*)::int from auth.users where email like '%@fifostockpos.test'), 4, 'only the four seed users use the seed domain');
 select is((select count(*)::int from public.profiles where role is not null and id::text like '5eed0000-%'), 4, 'all four seed profiles have a role');
