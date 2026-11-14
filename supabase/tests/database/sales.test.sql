@@ -216,7 +216,7 @@ select throws_ok($$truncate public.sales$$, '0A000', null, 'admin: plain truncat
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'admin: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'admin: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'admin: delete on sale_lines fails');
-select throws_ok($$truncate public.sale_lines$$, '23000', 'sale_lines is append-only', 'admin: truncate on sale_lines fails');
+select throws_ok($$truncate public.sale_lines cascade$$, '23000', 'sale_lines is append-only', 'admin: truncate (cascade) on sale_lines fails');
 select ok((select count(*) from public.sales) = (select sales_n from snap) and (select count(*) from public.sale_lines) = (select lines_n from snap), 'admin: row counts unchanged');
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'admin: rows read back unchanged');
 reset role;
@@ -229,7 +229,7 @@ select throws_ok($$truncate public.sales$$, '0A000', null, 'buyer: plain truncat
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'buyer: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'buyer: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'buyer: delete on sale_lines fails');
-select throws_ok($$truncate public.sale_lines$$, '23000', 'sale_lines is append-only', 'buyer: truncate on sale_lines fails');
+select throws_ok($$truncate public.sale_lines cascade$$, '23000', 'sale_lines is append-only', 'buyer: truncate (cascade) on sale_lines fails');
 select ok((select count(*) from public.sales) = (select sales_n from snap) and (select count(*) from public.sale_lines) = (select lines_n from snap), 'buyer: row counts unchanged');
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'buyer: rows read back unchanged');
 reset role;
@@ -242,7 +242,7 @@ select throws_ok($$truncate public.sales$$, '0A000', null, 'cashier: plain trunc
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'cashier: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'cashier: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'cashier: delete on sale_lines fails');
-select throws_ok($$truncate public.sale_lines$$, '23000', 'sale_lines is append-only', 'cashier: truncate on sale_lines fails');
+select throws_ok($$truncate public.sale_lines cascade$$, '23000', 'sale_lines is append-only', 'cashier: truncate (cascade) on sale_lines fails');
 select ok((select count(*) from public.sales) = (select sales_n from snap) and (select count(*) from public.sale_lines) = (select lines_n from snap), 'cashier: row counts unchanged');
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'cashier: rows read back unchanged');
 reset role;
@@ -255,7 +255,7 @@ select throws_ok($$truncate public.sales$$, '0A000', null, 'anonymous: plain tru
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'anonymous: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'anonymous: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'anonymous: delete on sale_lines fails');
-select throws_ok($$truncate public.sale_lines$$, '23000', 'sale_lines is append-only', 'anonymous: truncate on sale_lines fails');
+select throws_ok($$truncate public.sale_lines cascade$$, '23000', 'sale_lines is append-only', 'anonymous: truncate (cascade) on sale_lines fails');
 select ok((select count(*) from public.sales) = (select sales_n from snap) and (select count(*) from public.sale_lines) = (select lines_n from snap), 'anonymous: row counts unchanged');
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'anonymous: rows read back unchanged');
 reset role;
@@ -268,7 +268,7 @@ select throws_ok($$truncate public.sales$$, '0A000', null, 'signed-in user with 
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: delete on sale_lines fails');
-select throws_ok($$truncate public.sale_lines$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: truncate on sale_lines fails');
+select throws_ok($$truncate public.sale_lines cascade$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: truncate (cascade) on sale_lines fails');
 select ok((select count(*) from public.sales) = (select sales_n from snap) and (select count(*) from public.sale_lines) = (select lines_n from snap), 'signed-in user with no role: row counts unchanged');
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'signed-in user with no role: rows read back unchanged');
 reset role;
@@ -281,7 +281,7 @@ select throws_ok($$truncate public.sales$$, '0A000', null, 'table owner with no 
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'table owner with no claims: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'table owner with no claims: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'table owner with no claims: delete on sale_lines fails');
-select throws_ok($$truncate public.sale_lines$$, '23000', 'sale_lines is append-only', 'table owner with no claims: truncate on sale_lines fails');
+select throws_ok($$truncate public.sale_lines cascade$$, '23000', 'sale_lines is append-only', 'table owner with no claims: truncate (cascade) on sale_lines fails');
 select ok((select count(*) from public.sales) = (select sales_n from snap) and (select count(*) from public.sale_lines) = (select lines_n from snap), 'table owner with no claims: row counts unchanged');
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'table owner with no claims: rows read back unchanged');
 reset role;
@@ -301,7 +301,7 @@ select throws_ok($$truncate public.sales$$, '0A000', null, 'replica role, owner:
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'replica role, owner: update on sale_lines still fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'replica role, owner: update (no-op) on sale_lines still fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'replica role, owner: delete on sale_lines still fails');
-select throws_ok($$truncate public.sale_lines$$, '23000', 'sale_lines is append-only', 'replica role, owner: truncate on sale_lines still fails');
+select throws_ok($$truncate public.sale_lines cascade$$, '23000', 'sale_lines is append-only', 'replica role, owner: truncate (cascade) on sale_lines still fails');
 select throws_ok($$truncate public.items cascade$$, '23000', null, 'replica role, owner: truncate items cascade still fails');
 select ok((select count(*) from public.sales) = (select sales_n from snap) and (select count(*) from public.sale_lines) = (select lines_n from snap), 'replica role: row counts unchanged');
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'replica role: rows read back unchanged');
