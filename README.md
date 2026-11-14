@@ -86,6 +86,8 @@ These change together:
 
 The EAS build Node version is a further place to change once it exists, see #95. A check that the matrix and `engines` agree is the test `packages/ci-node-matrix.test.ts`, which runs as part of `pnpm test`, and automated bump proposals in #94.
 
+The Node 22 date in the triggers list was last verified on 2026-11-13 against the Node.js release schedule (`schedule.json` in https://github.com/nodejs/Release).
+
 ## Layout
 
 - `apps/mobile` - Expo (React Native) mobile app
