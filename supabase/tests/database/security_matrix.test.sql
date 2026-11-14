@@ -1,5 +1,5 @@
 begin;
-select plan(1658);
+select plan(1803);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -32,7 +32,7 @@ delete from public.profiles where id = '00000000-0000-0000-0000-0000000000e1';
 insert into public.items (id, name, barcode, unit, reorder_threshold, target_stock, active) values
   ('10000000-0000-0000-0000-000000000001', 'Tomato paste', 'BC-1', '400g tin', 5, 10, true),
   ('10000000-0000-0000-0000-000000000002', 'Old item', 'BC-2', '1 pc', 0, 0, false),
-  ('10000000-0000-0000-0000-000000000003', 'Sardines', 'BC-3', '125g tin', 0, 0, true);
+  ('10000000-0000-0000-0000-000000000003', 'Sardines', 'BC-3', '125g tin', 10, 20, true);
 insert into public.inventory_batches
   (id, item_id, cost_price, selling_price, quantity_purchased, quantity_remaining, status, approved_at)
 values
@@ -353,6 +353,33 @@ select pg_temp.s('admin_shifts', 'update', 'update public.admin_shifts set openi
 select pg_temp.s('admin_shifts', 'delete', 'delete from public.admin_shifts', null,
   'PV', 'PV', 'PV', 'PV', 'PV', null);
 
+-- Price and stock views (#17). The fixtures have two active items; the sale fixtures leave
+-- Sardines at stock 0 (d1 sells 10 of 5), so it is the one low item and needs all 20.
+select pg_temp.s('item_prices', 'select', 'select * from public.item_prices', 2,
+  'ok:2', 'ok:2', 'ok:2', 'ok:0', 'PV', 'ok:0');
+select pg_temp.s('item_prices', 'insert', 'insert into public.item_prices (id) values (gen_random_uuid())', null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('item_prices', 'update', $q$update public.item_prices set name = 'x'$q$, null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('item_prices', 'delete', 'delete from public.item_prices', null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('admin_low_stock', 'select', 'select * from public.admin_low_stock', 1,
+  'ok:1', 'ok:0', 'ok:0', 'ok:0', 'PV', 'ok:0');
+select pg_temp.s('admin_low_stock', 'insert', 'insert into public.admin_low_stock (id) values (gen_random_uuid())', null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('admin_low_stock', 'update', $q$update public.admin_low_stock set name = 'x'$q$, null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('admin_low_stock', 'delete', 'delete from public.admin_low_stock', null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('admin_shopping_list', 'select', 'select * from public.admin_shopping_list', 1,
+  'ok:1', 'ok:0', 'ok:0', 'ok:0', 'PV', 'ok:0');
+select pg_temp.s('admin_shopping_list', 'insert', 'insert into public.admin_shopping_list (id) values (gen_random_uuid())', null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('admin_shopping_list', 'update', $q$update public.admin_shopping_list set name = 'x'$q$, null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+select pg_temp.s('admin_shopping_list', 'delete', 'delete from public.admin_shopping_list', null,
+  'PV', 'PV', 'PV', 'PV', 'PV', null);
+
 -- TRUNCATE, with and without cascade, on all 12 tables: P for everyone but the owner and
 -- service_role. The append-only tables also stop those two (statement triggers, 23000).
 select pg_temp.s(t, 'truncate' || x,
@@ -524,7 +551,8 @@ insert into m_rels values
   ('profiles', 'r'), ('items', 'r'), ('purchase_submissions', 'r'), ('inventory_batches', 'r'),
   ('sales', 'r'), ('sale_lines', 'r'), ('sale_line_allocations', 'r'),
   ('sale_line_shortfalls', 'r'), ('flags', 'r'), ('refunds', 'r'), ('refund_allocations', 'r'),
-  ('shifts', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v');
+  ('shifts', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
+  ('item_prices', 'v'), ('admin_low_stock', 'v'), ('admin_shopping_list', 'v');
 
 -- (object, grantee, privilege, column); column null = table-level. anon, public: none.
 create temp table m_grants (obj text, grantee text, priv text, col text);
@@ -532,7 +560,8 @@ insert into m_grants
 select t, 'authenticated', 'SELECT', null
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
-  'refund_allocations', 'my_shifts', 'admin_shifts']) t;
+  'refund_allocations', 'my_shifts', 'admin_shifts', 'item_prices', 'admin_low_stock',
+  'admin_shopping_list']) t;
 insert into m_grants
 select 'items', 'authenticated', 'INSERT', c
 from unnest(array['id', 'name', 'barcode', 'unit', 'reorder_threshold', 'target_stock', 'active', 'created_by']) c;
@@ -852,6 +881,23 @@ select is((select string_agg(attname::text, ',' order by attnum) from pg_attribu
   'id,opened_at,opening_float,closed_at,counted_cash,created_at', 'my_shifts returns exactly the six columns');
 select is(pg_temp.run('cashier_a', $q$select * from public.flags where type = 'cash_variance'$q$), 'ok:0',
   'Cashier A reads 0 rows from flags although an open cash_variance flag exists on their shift [0 rows]');
+select is((select string_agg(attname::text, ',' order by attnum) from pg_attribute
+  where attrelid = 'public.item_prices'::regclass and attnum > 0 and not attisdropped),
+  'id,name,barcode,unit,current_price,stock_state', 'item_prices returns exactly the six columns');
+select is((select string_agg(attname::text, ',' order by attnum) from pg_attribute
+  where attrelid = 'public.admin_low_stock'::regclass and attnum > 0 and not attisdropped),
+  'id,name,unit,total_stock,reorder_threshold', 'admin_low_stock returns exactly the five columns');
+select is((select string_agg(attname::text, ',' order by attnum) from pg_attribute
+  where attrelid = 'public.admin_shopping_list'::regclass and attnum > 0 and not attisdropped),
+  'id,name,unit,total_stock,target_stock,quantity_needed', 'admin_shopping_list returns exactly the six columns');
+select is(pg_temp.run('cashier_a', 'select cost_price from public.item_prices'),
+  'ERR:42703:column "cost_price" does not exist', 'Cashier A: select cost_price from item_prices [42703]');
+select is(pg_temp.run('buyer_a', 'select cost_price from public.item_prices'),
+  'ERR:42703:column "cost_price" does not exist', 'Buyer A: select cost_price from item_prices [42703]');
+select is(pg_temp.run('admin', $q$select * from public.admin_low_stock where name = 'Sardines' and total_stock = 0 and reorder_threshold = 10$q$),
+  'ok:1', 'Admin sees Sardines in admin_low_stock [all]');
+select is(pg_temp.run('admin', $q$select * from public.admin_shopping_list where name = 'Sardines' and quantity_needed = 20$q$),
+  'ok:1', 'Admin sees Sardines in admin_shopping_list [all]');
 select is(pg_temp.run('cashier_a', 'select * from public.admin_shifts'), 'ok:0', 'Cashier A reads 0 rows from admin_shifts [0 rows]');
 select is(pg_temp.run('admin', $q$select * from public.admin_shifts where cash_variance = -200 and expected_cash = 1000 and card_total = 0 and mobile_money_total = 0$q$),
   'ok:1', 'Admin sees the variance and the totals in admin_shifts [all]');
