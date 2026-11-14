@@ -110,3 +110,37 @@ Photos for purchase submissions live in one private bucket, `purchase-photos`, c
 - `purchase_submissions.photo_path` holds the stored path (`<user id>/<file>`, no bucket name, no leading slash). The database does not check that the object exists, nor that the path starts with the buyer's id (#122)
 
 The pgTAP file `supabase/tests/database/storage_photos.test.sql` covers the bucket row, the policy inventory (the security matrix test covers only the `public` schema) and the row level security rules. `scripts/storage-e2e.mjs` covers what the Storage service enforces: size, type, signed URLs, the public URL and the error statuses.
+
+## Photo integrity checks (database, Edge Function, tests)
+
+Every purchase photo gets a server-recorded upload time and a SHA-256 hash computed by the server from the stored file. A submission whose photo repeats another submission's photo, or whose capture time is far from the upload time, gets exactly one open `photo_suspect` flag for the Admin. A flag never blocks an upload, a submission or an approval. The migration is `20261114130000_photo_integrity.sql`, the hashing is the Edge Function `supabase/functions/photo-integrity/index.ts`.
+
+Order for the local database tests (each step in the terminal noted):
+
+1. `supabase start`
+2. `supabase db reset`
+3. `supabase functions serve` (own terminal, left running)
+4. `pnpm test:db`
+5. `pnpm test:storage`
+6. `pnpm test:photos`
+
+`pnpm test:photos` is not part of `pnpm test` (it needs Docker and the running function server) and does not replace `pnpm test:db` or `pnpm test:storage`. It exits with a message if the function server does not answer.
+
+Decisions:
+
+- Hashing happens in the Edge Function, not in the database: Storage cannot run SQL on upload and Postgres cannot read the file. The function takes no hash and no time from the caller. It downloads the stored object with the service role key, hashes the bytes with Web Crypto and hands the hash to the database by RPC. It has no imports and no dependency. Only the service role key may call it (anon key or a user token: 403, no header: 401, other methods: 405)
+- The database records every upload itself: a trigger on `storage.objects` (bucket `purchase-photos`) inserts `(path, uploaded_at = created_at)` into `public.purchase_photos`, so the upload time exists even if the function never runs. The trigger catches its own errors; the sweep backfills a missing row. The trigger is not `enable always` (the migration role may create a trigger on `storage.objects` but not alter its enabled state; it would only matter under `session_replication_role = replica`)
+- The function is a sweep: each call hashes up to 20 pending photos, oldest upload first, then runs the pending checks, and responds `{"hashed": n, "failed": n, "checked": n}`. It is safe to call any number of times. A photo that fails 10 times (download not 200, empty body, over 5242880 bytes, exception) is no longer retried and keeps its `last_error`
+- A photo is tied to a submission by `purchase_submissions.photo_path` = the object name. Either can arrive first. The check runs once per submission, when the photo is recorded, hashed and a submission with that path exists, whichever happens last, and stamps `purchase_submissions.photo_checked_at`. A submission without a `photo_path` (Melchior) is never processed
+- Duplicate: another submission (any buyer, any status) with the same hash whose check completed earlier (`photo_checked_at`, ties by submission id). Photos no submission references never count
+- Time gap, with constants named in `check_purchase_photo`: `max_capture_age = 24 hours` (photo older than a day at upload) and `max_capture_future = 5 minutes` (capture time in the future). `captured_at` is not null, so a missing capture time cannot reach the check; a phone sending `1970-01-01T00:00:00Z` is caught by the time gap
+- At most one `photo_suspect` flag per submission (unique partial index on `flags (reference_id)`). It lists every reason that holds in `details.reasons` and is never amended; a later second reason is #126
+- `purchase_photos` is closed like the other tables (row level security, no policy, no privilege for `anon` and `authenticated`), append-only, and a stored hash never changes
+
+Call the function locally with the service key from `supabase status`:
+
+```sh
+curl -X POST "$API_URL/functions/v1/photo-integrity" -H "Authorization: Bearer $SERVICE_ROLE_KEY"
+```
+
+In a deployed project nothing calls the function yet, so until #125 is done a project records upload times but no hashes.

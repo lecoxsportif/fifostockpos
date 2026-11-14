@@ -143,7 +143,7 @@ select lives_ok($$insert into public.flags (type, reference_type, reference_id, 
 select throws_ok($$insert into public.flags (type, reference_type, reference_id, details) values ('oversell', 'sale_line', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}')$$, '23505', null, 'a second oversell for the same reference fails');
 select throws_ok($$insert into public.flags (type, reference_type, reference_id, details) values ('refund', 'refund', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}'), ('refund', 'refund', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}')$$, '23505', null, 'two refund flags for one reference fail (flags_one_per_refund, added by #14)');
 select throws_ok($$insert into public.flags (type, reference_type, reference_id, details) values ('cash_variance', 'shift', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}'), ('cash_variance', 'shift', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}')$$, '23505', null, 'a second cash_variance flag for the same shift fails (flags_one_per_shift, added by #15)');
-select lives_ok($$insert into public.flags (type, reference_type, reference_id, details) values ('photo_suspect', 'submission', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}'), ('photo_suspect', 'submission', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}')$$, 'two photo_suspect flags for one reference are allowed');
+select throws_ok($$insert into public.flags (type, reference_type, reference_id, details) values ('photo_suspect', 'submission', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}'), ('photo_suspect', 'submission', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '{}')$$, '23505', null, 'two photo_suspect flags for one submission fail (flags_one_photo_suspect_per_submission, added by #20)');
 
 -- Trigger: fixtures
 select pg_temp.mk(1, 10, 1000, 0, 0);

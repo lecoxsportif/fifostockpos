@@ -1,5 +1,5 @@
 begin;
-select plan(1855);
+select plan(2027);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -334,6 +334,17 @@ select pg_temp.s('shifts', 'update', 'update public.shifts set opening_float = 1
 select pg_temp.s('shifts', 'delete', 'delete from public.shifts', null,
   'P', 'P', 'P', 'P', 'P', 'ERR:23000:shifts is append-only');
 
+-- purchase_photos (#20): closed to everyone but the owner and service_role (not asserted here).
+select pg_temp.s('purchase_photos', 'select', 'select * from public.purchase_photos', null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('purchase_photos', 'insert',
+  $q$insert into public.purchase_photos (path, uploaded_at) values ('x/y.jpg', now())$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('purchase_photos', 'update', $q$update public.purchase_photos set last_error = 'x'$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('purchase_photos', 'delete', 'delete from public.purchase_photos', null,
+  'P', 'P', 'P', 'P', 'P', null);
+
 -- views
 select pg_temp.s('my_shifts', 'select',
   'select id, opened_at, opening_float, closed_at, counted_cash, created_at from public.my_shifts', 9,
@@ -380,16 +391,16 @@ select pg_temp.s('admin_shopping_list', 'update', $q$update public.admin_shoppin
 select pg_temp.s('admin_shopping_list', 'delete', 'delete from public.admin_shopping_list', null,
   'PV', 'PV', 'PV', 'PV', 'PV', null);
 
--- TRUNCATE, with and without cascade, on all 12 tables: P for everyone but the owner and
+-- TRUNCATE, with and without cascade, on all 13 tables: P for everyone but the owner and
 -- service_role. The append-only tables also stop those two (statement triggers, 23000).
 select pg_temp.s(t, 'truncate' || x,
   'truncate public.' || t || x, null, 'P', 'P', 'P', 'P', 'P',
   case when x = ' cascade' and t in ('sales', 'sale_lines', 'sale_line_allocations',
-    'sale_line_shortfalls', 'flags', 'refunds', 'refund_allocations', 'shifts')
+    'sale_line_shortfalls', 'flags', 'refunds', 'refund_allocations', 'shifts', 'purchase_photos')
     then 'ERR:23000:' || t || ' is append-only' end)
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
-  'refund_allocations', 'shifts']) t, unnest(array['', ' cascade']) x;
+  'refund_allocations', 'shifts', 'purchase_photos']) t, unnest(array['', ' cascade']) x;
 
 -- Exceptions to the column rule: the profiles row of a user with no profile or no sub does
 -- not exist, so "own" is 0 rows for them.
@@ -427,7 +438,11 @@ insert into m_funcs values
   ('prevent_sales_change', false, false), ('sale_lines_allocate', false, false),
   ('sale_lines_raise_flags', false, false), ('prevent_flags_change', false, false),
   ('refunds_before_insert', false, false), ('refunds_return_stock', false, false),
-  ('shifts_before_insert', false, false), ('shifts_guard_update', false, false);
+  ('shifts_before_insert', false, false), ('shifts_guard_update', false, false),
+  ('pending_purchase_photos', false, false), ('record_purchase_photo_hash', false, false),
+  ('record_purchase_photo_failure', false, false), ('check_pending_purchase_photos', false, false),
+  ('check_purchase_photo', false, false), ('purchase_photos_record_upload', false, false),
+  ('purchase_submissions_check_photo', false, false), ('purchase_photos_guard_update', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
 -- function itself before any id lookup, so an unknown id still gives 42501 and not P0002.
@@ -539,6 +554,31 @@ from unnest(array['handle_new_user', 'purchase_submissions_before_write', 'sales
   'sale_lines_raise_flags', 'prevent_flags_change', 'refunds_before_insert',
   'refunds_return_stock', 'shifts_before_insert', 'shifts_guard_update']) t;
 
+-- Photo integrity (#20). The four service functions: execute for service_role only. The check
+-- function and the three trigger functions: nobody, service_role included (only the owner).
+select pg_temp.f('pending_purchase_photos', 'execute', 'select public.pending_purchase_photos(20)',
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:0');
+select pg_temp.f('record_purchase_photo_hash', 'execute',
+  $q$select public.record_purchase_photo_hash('no/such.jpg', repeat('a', 64))$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ERR:P0002:purchase photo no/such.jpg not found');
+select pg_temp.f('record_purchase_photo_failure', 'execute',
+  $q$select public.record_purchase_photo_failure('no/such.jpg', 'x')$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ERR:P0002:purchase photo no/such.jpg not found');
+select pg_temp.f('check_pending_purchase_photos', 'execute', 'select public.check_pending_purchase_photos()',
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
+select pg_temp.f('check_purchase_photo', 'execute', 'select public.check_purchase_photo(gen_random_uuid())',
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
+select pg_temp.f(t, 'execute', 'select public.' || t || '()',
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ERR:0A000:trigger functions can only be called as triggers')
+from unnest(array['purchase_photos_record_upload', 'purchase_submissions_check_photo',
+  'purchase_photos_guard_update']) t;
+-- service_role is not the owner: it cannot execute the internal functions (the owner can).
+insert into ovr values
+  ('check_purchase_photo', 'execute', 'service_role', 'PF'),
+  ('purchase_photos_record_upload', 'execute', 'service_role', 'PF'),
+  ('purchase_submissions_check_photo', 'execute', 'service_role', 'PF'),
+  ('purchase_photos_guard_update', 'execute', 'service_role', 'PF');
+
 -- Rebuild the cells now that the function rows exist (the first build above is replaced).
 drop table cells;
 create temp table cells as
@@ -572,7 +612,7 @@ insert into m_rels values
   ('profiles', 'r'), ('items', 'r'), ('purchase_submissions', 'r'), ('inventory_batches', 'r'),
   ('sales', 'r'), ('sale_lines', 'r'), ('sale_line_allocations', 'r'),
   ('sale_line_shortfalls', 'r'), ('flags', 'r'), ('refunds', 'r'), ('refund_allocations', 'r'),
-  ('shifts', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
+  ('shifts', 'r'), ('purchase_photos', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
   ('item_prices', 'v'), ('admin_low_stock', 'v'), ('admin_shopping_list', 'v');
 
 -- (object, grantee, privilege, column); column null = table-level. anon, public: none.
@@ -636,9 +676,9 @@ insert into m_policies values
 -- RLS on for every table, off for none, and the check can fail.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity $$,
-  'RLS is on for all 12 tables');
+  'RLS is on for all 13 tables');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind in ('r','p')), 12, 'there are exactly 12 tables');
+  where n.nspname = 'public' and c.relkind in ('r','p')), 13, 'there are exactly 13 tables');
 alter table public.items disable row level security;
 select is((select string_agg(c.relname::text, ',') from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity),
@@ -770,13 +810,13 @@ select is(pg_temp.run(c.principal, c.sql), c.expected,
 from cells c
 order by c.sid, c.principal;
 
--- REFERENCES and TRIGGER on all 12 tables: none for anon and authenticated.
+-- REFERENCES and TRIGGER on all 13 tables: none for anon and authenticated.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r'
     and (has_table_privilege('anon', c.oid, 'references') or has_table_privilege('anon', c.oid, 'trigger')
       or has_table_privilege('authenticated', c.oid, 'references')
       or has_table_privilege('authenticated', c.oid, 'trigger')) $$,
-  'REFERENCES and TRIGGER are P for anon and authenticated on all 12 tables');
+  'REFERENCES and TRIGGER are P for anon and authenticated on all 13 tables');
 
 -- ======================================================================================
 -- E and F. Awkward cases

@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit && pnpm --filter mobile exec tsc --noEmit",
     "test:db": "supabase test db",
     "test:storage": "node scripts/storage-e2e.mjs",
+    "test:photos": "node scripts/photo-integrity-e2e.mjs",
     "format": "prettier --write ."
   },
   "devDependencies": {
