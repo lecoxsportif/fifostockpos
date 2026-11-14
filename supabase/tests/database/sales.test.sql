@@ -307,10 +307,10 @@ select ok((select count(*) from public.sales) = (select sales_n from snap) and (
 select ok((select to_jsonb(s)::text from public.sales s where id = 'a0000000-0000-0000-0000-0000000000f1') = (select sale_row from snap) and (select to_jsonb(l)::text from public.sale_lines l where id = 'b0000000-0000-0000-0000-0000000000f1') = (select line_row from snap), 'replica role: rows read back unchanged');
 set local session_replication_role = origin;
 -- Access
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name in ('sales', 'sale_lines') and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'anon and authenticated have no privileges on either table');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name in ('sales', 'sale_lines') and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type not in ('SELECT', 'INSERT')))), 0, 'anon holds no privilege on either table and authenticated only select and insert (#16)');
 select is((select relrowsecurity from pg_class where oid = 'public.sales'::regclass), true, 'row-level security is enabled on sales');
 select is((select relrowsecurity from pg_class where oid = 'public.sale_lines'::regclass), true, 'row-level security is enabled on sale_lines');
-select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('sales', 'sale_lines')), 0, 'there are no policies yet (#16)');
+select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('sales', 'sale_lines') and roles <> array['authenticated']::name[]), 0, 'no policy on either table is for anon or public (#16)');
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);

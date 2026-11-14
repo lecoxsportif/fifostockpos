@@ -152,7 +152,7 @@ select throws_ok($$insert into public.purchase_submissions (id, mode, item_id, q
 select throws_ok($$insert into public.purchase_submissions (id, mode, item_id, quantity, unit_cost, total_paid, photo_path, buyer_id, captured_at) values ('20000000-0000-0000-0000-000000000073', 'melchior', '10000000-0000-0000-0000-0000000000ee', 1, 1, null, null, '00000000-0000-0000-0000-0000000000b1', now())$$, '23503', null, 'an item_id that is not in items is rejected');
 select lives_ok($$insert into public.purchase_submissions (id, mode, item_id, quantity, unit_cost, total_paid, photo_path, buyer_id, captured_at) values ('20000000-0000-0000-0000-000000000074', 'melchior', '10000000-0000-0000-0000-000000000002', 1, 1, null, null, '00000000-0000-0000-0000-0000000000b1', now())$$, 'an inactive item is accepted');
 select throws_ok($$delete from public.items where id = '10000000-0000-0000-0000-000000000001'$$, '23503', null, 'an item with submissions cannot be deleted');
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'purchase_submissions' and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'anon and authenticated have no privileges');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'purchase_submissions' and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type not in ('SELECT', 'INSERT')))), 0, 'anon holds no privilege and authenticated only select and insert (#16)');
 select is((select relrowsecurity from pg_class where oid = 'public.purchase_submissions'::regclass), true, 'row-level security is enabled');
 
 select * from finish();

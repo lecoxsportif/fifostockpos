@@ -408,19 +408,19 @@ select ok((select count(*) from public.sale_line_allocations) = (select a_n from
 select is((select count(*) from public.inventory_batches), (select b_n from asnap), 'after truncate cascade: all batches are in place');
 
 -- Access
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name in ('sale_line_allocations', 'sale_line_shortfalls') and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'anon and authenticated have no privileges on either table');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name in ('sale_line_allocations', 'sale_line_shortfalls') and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type <> 'SELECT'))), 0, 'anon holds no privilege on either table and authenticated only select (#16)');
 select is((select relrowsecurity from pg_class where oid = 'public.sale_line_allocations'::regclass), true, 'row-level security is enabled on sale_line_allocations');
 select is((select relrowsecurity from pg_class where oid = 'public.sale_line_shortfalls'::regclass), true, 'row-level security is enabled on sale_line_shortfalls');
-select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('sale_line_allocations', 'sale_line_shortfalls')), 0, 'there are no policies yet (#16)');
+select is((select array_agg(policyname::text order by policyname) from pg_policies where schemaname = 'public' and tablename in ('sale_line_allocations', 'sale_line_shortfalls')), array['sale_line_allocations_select_admin', 'sale_line_shortfalls_select_admin'], 'the only policies are the Admin select policies (#16)');
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
-select throws_ok($$select * from public.sale_line_allocations$$, '42501', null, 'authenticated cannot select sale_line_allocations');
+select ok((select count(*) from public.sale_line_allocations) > 0, 'admin can select sale_line_allocations');
 select throws_ok($$insert into public.sale_line_allocations (sale_line_id, batch_id, quantity, unit_cost, unit_price_expected) values ('b0000000-0000-0000-0000-000000000001', '30000000-0000-0000-0001-000000000001', 1, 1, 1)$$, '42501', null, 'authenticated cannot insert into sale_line_allocations');
 select throws_ok($$update public.sale_line_allocations set quantity = 5$$, '42501', null, 'authenticated cannot update sale_line_allocations');
 select throws_ok($$delete from public.sale_line_allocations$$, '42501', null, 'authenticated cannot delete from sale_line_allocations');
 select throws_ok($$truncate public.sale_line_allocations$$, '42501', null, 'authenticated cannot truncate sale_line_allocations');
-select throws_ok($$select * from public.sale_line_shortfalls$$, '42501', null, 'authenticated cannot select sale_line_shortfalls');
+select ok((select count(*) from public.sale_line_shortfalls) > 0, 'admin can select sale_line_shortfalls');
 select throws_ok($$insert into public.sale_line_shortfalls (sale_line_id, quantity) values ('b0000000-0000-0000-0000-000000000001', 1)$$, '42501', null, 'authenticated cannot insert into sale_line_shortfalls');
 select throws_ok($$update public.sale_line_shortfalls set quantity = 5$$, '42501', null, 'authenticated cannot update sale_line_shortfalls');
 select throws_ok($$delete from public.sale_line_shortfalls$$, '42501', null, 'authenticated cannot delete from sale_line_shortfalls');
@@ -448,7 +448,7 @@ select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_l
 select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_line_allocations'::regclass and tgname = 'sale_line_allocations_no_truncate'), 'A', 'sale_line_allocations_no_truncate is enabled always');
 select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_line_shortfalls'::regclass and tgname = 'sale_line_shortfalls_append_only'), 'A', 'sale_line_shortfalls_append_only is enabled always');
 select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_line_shortfalls'::regclass and tgname = 'sale_line_shortfalls_no_truncate'), 'A', 'sale_line_shortfalls_no_truncate is enabled always');
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'inventory_batches' and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'no grant was added on inventory_batches');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'inventory_batches' and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type <> 'SELECT'))), 0, 'no write grant was added on inventory_batches (#16 grants authenticated select only)');
 
 select * from finish();
 rollback;

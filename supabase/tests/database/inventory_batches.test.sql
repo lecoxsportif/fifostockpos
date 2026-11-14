@@ -117,22 +117,22 @@ select ok((select count(*) from public.inventory_batches where source_submission
 select throws_ok($$delete from public.purchase_submissions where id = '20000000-0000-0000-0000-000000000001'$$, '23503', null, 'a submission with a batch cannot be deleted');
 select throws_ok($$delete from public.items where id = '10000000-0000-0000-0000-000000000001'$$, '23503', null, 'an item with a batch cannot be deleted');
 -- Access
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'inventory_batches' and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'anon and authenticated have no privileges');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'inventory_batches' and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type <> 'SELECT'))), 0, 'anon holds no privilege and authenticated only select (#16)');
 select is((select relrowsecurity from pg_class where oid = 'public.inventory_batches'::regclass), true, 'row-level security is enabled');
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
-select throws_ok($$select * from public.inventory_batches$$, '42501', null, 'admin cannot read inventory_batches');
+select ok((select count(*) from public.inventory_batches) > 0, 'admin can read inventory_batches');
 select throws_ok($$insert into public.inventory_batches (item_id, cost_price, selling_price, quantity_purchased, quantity_remaining, status) values ('10000000-0000-0000-0000-000000000001', 1, 1, 1, 1, 'queued')$$, '42501', null, 'admin cannot insert inventory_batches');
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}', true);
-select throws_ok($$select * from public.inventory_batches$$, '42501', null, 'buyer cannot read inventory_batches');
+select is((select count(*)::int from public.inventory_batches), 0, 'buyer reads 0 rows of inventory_batches (RLS)');
 select throws_ok($$insert into public.inventory_batches (item_id, cost_price, selling_price, quantity_purchased, quantity_remaining, status) values ('10000000-0000-0000-0000-000000000001', 1, 1, 1, 1, 'queued')$$, '42501', null, 'buyer cannot insert inventory_batches');
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}', true);
-select throws_ok($$select * from public.inventory_batches$$, '42501', null, 'cashier cannot read inventory_batches');
+select is((select count(*)::int from public.inventory_batches), 0, 'cashier reads 0 rows of inventory_batches (RLS)');
 select throws_ok($$insert into public.inventory_batches (item_id, cost_price, selling_price, quantity_purchased, quantity_remaining, status) values ('10000000-0000-0000-0000-000000000001', 1, 1, 1, 1, 'queued')$$, '42501', null, 'cashier cannot insert inventory_batches');
 reset role;
 set local role anon;

@@ -61,11 +61,6 @@ insert into public.inventory_batches (id, item_id, source_submission_id, cost_pr
   ('30000000-0000-0000-0000-000000000009', '10000000-0000-0000-0000-000000000009', null, 90, 120, 5, 5, 'active', now() - interval '1 day'),
   ('30000000-0000-0000-0000-000000000011', '10000000-0000-0000-0000-000000000011', '20000000-0000-0000-0000-000000000023', 90, 120, 5, 5, 'queued', now() - interval '1 day');
 
--- The tests read the tables as the Admin, so give that role read access inside this transaction only.
-grant select on public.inventory_batches, public.purchase_submissions to authenticated;
-create policy test_read_batches on public.inventory_batches for select to authenticated using (true);
-create policy test_read_submissions on public.purchase_submissions for select to authenticated using (true);
-
 -- Schema and grants
 select has_function('public', 'approve_submission', array['uuid', 'numeric'], 'approve_submission(uuid, numeric) exists');
 select has_function('public', 'reject_submission', array['uuid', 'text'], 'reject_submission(uuid, text) exists');

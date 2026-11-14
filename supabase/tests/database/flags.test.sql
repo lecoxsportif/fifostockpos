@@ -302,7 +302,7 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}', true);
 select lives_ok($$insert into public.sale_lines (id, sale_id, item_id, quantity, charged_unit_price) values ('b0000000-0000-0000-0000-000000000040', 'a0000000-0000-0000-0000-000000000001', '10000000-0000-0000-0001-000000000023', 20, 1200)$$, 'a cashier can insert a line on their own sale');
-select throws_ok($$select * from public.flags$$, '42501', null, 'the same cashier cannot read flags');
+select is((select count(*)::int from public.flags), 0, 'the same cashier reads 0 rows of flags (RLS)');
 reset role;
 select set_config('request.jwt.claims', '', true);
 select is((select count(*)::int from public.flags where reference_id = 'b0000000-0000-0000-0000-000000000040'), 2, 'the cashier insert created both flags');
@@ -446,12 +446,12 @@ select lives_ok($$update public.flags set status = 'resolved', resolved_by = '00
 select is((select status::text || '|' || resolution_note from public.flags where id = pg_temp.fl(15)), 'resolved|x', 'the direct resolve was stored');
 
 -- Privileges
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'flags' and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'anon and authenticated have no privileges on flags');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'flags' and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type <> 'SELECT'))), 0, 'anon holds no privilege on flags and authenticated only select (#16)');
 select is((select relrowsecurity from pg_class where oid = 'public.flags'::regclass), true, 'row-level security is enabled on flags');
-select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'flags'), 0, 'there are no policies yet (#16)');
+select is((select array_agg(policyname::text) from pg_policies where schemaname = 'public' and tablename = 'flags'), array['flags_select_admin'], 'the only policy on flags is the Admin select policy (#16)');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
-select throws_ok($$select * from public.flags$$, '42501', null, 'authenticated cannot select flags');
+select ok((select count(*) from public.flags) > 0, 'admin can select flags');
 select throws_ok($$insert into public.flags (type, reference_type, reference_id, details) values ('refund', 'refund', gen_random_uuid(), '{}')$$, '42501', null, 'authenticated cannot insert into flags');
 select throws_ok($$update public.flags set status = 'open'$$, '42501', null, 'authenticated cannot update flags');
 select throws_ok($$delete from public.flags$$, '42501', null, 'authenticated cannot delete from flags');

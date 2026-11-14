@@ -1,6 +1,10 @@
 begin;
 select plan(310);
 
+-- The security migration (#16) removes the PUBLIC execute default on new functions, so the
+-- temporary helpers below must be granted back to be callable after `set local role`.
+alter default privileges for role postgres grant execute on functions to public;
+
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 -- a1 admin, a2 inactive admin, b1 buyer, c1/c2 cashiers, d1 no role,
 -- e1..e3 and f1..f9 extra cashiers (one open shift each, so one scenario per cashier).
@@ -256,7 +260,7 @@ select throws_ok($$select card_total from public.my_shifts$$, '42703', null, 'my
 select throws_ok($$select mobile_money_total from public.my_shifts$$, '42703', null, 'my_shifts has no mobile_money_total');
 select throws_ok($$select * from public.shifts$$, '42501', null, 'the cashier cannot select from shifts');
 select throws_ok($$select expected_cash from public.shifts$$, '42501', null, 'the cashier cannot select expected_cash from shifts');
-select throws_ok($$select * from public.flags$$, '42501', null, 'the cashier cannot read flags');
+select is((select count(*)::int from public.flags), 0, 'the cashier reads 0 rows of flags (RLS)');
 
 -- close_shift: example 1 (c1, shift 1). Float 10000, cash sale 5000, cash refund 1000.
 insert into res select 'e1', c.closed_at::text from public.close_shift(pg_temp.sid(1), 13500) c;
@@ -529,10 +533,10 @@ select lives_ok($$update public.shifts set closed_at = '2027-01-01', counted_cas
 select is((select count(*)::int from pg_trigger where tgrelid = 'public.shifts'::regclass and not tgisinternal and tgenabled <> 'A'), 0, 'every trigger on shifts is enabled always');
 
 -- Access
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'shifts' and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'anon and authenticated have no privileges on shifts');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'shifts' and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type <> 'INSERT'))), 0, 'anon holds no privilege on shifts and authenticated only insert (#16)');
 select is((select relrowsecurity and not relforcerowsecurity from pg_class where oid = 'public.shifts'::regclass), true, 'row-level security is enabled (not forced) on shifts');
-select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'shifts'), 0, 'there are no policies yet (#16)');
-select is((select has_table_privilege('authenticated', 'public.flags', 'select') or has_table_privilege('anon', 'public.flags', 'select')), false, 'flags stays revoked from authenticated and anon');
+select is((select array_agg(policyname::text) from pg_policies where schemaname = 'public' and tablename = 'shifts'), array['shifts_insert_cashier'], 'the only policy on shifts is the Cashier insert policy (#16)');
+select is((select has_table_privilege('anon', 'public.flags', 'select')), false, 'flags stays revoked from anon (authenticated reads it through the Admin policy only, #16)');
 select is((select reloptions::text from pg_class where oid = 'public.my_shifts'::regclass), '{security_barrier=true}', 'my_shifts is a security_barrier view');
 select is((select reloptions::text from pg_class where oid = 'public.admin_shifts'::regclass), '{security_barrier=true}', 'admin_shifts is a security_barrier view');
 select is((select has_table_privilege('authenticated', 'public.my_shifts', 'select') and has_table_privilege('authenticated', 'public.admin_shifts', 'select')), true, 'authenticated can select both views');

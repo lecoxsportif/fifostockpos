@@ -1,6 +1,17 @@
 begin;
 select plan(63);
 
+-- Callable after `set local role` (the security migration, #16, removes the PUBLIC default).
+alter default privileges for role postgres grant execute on functions to public;
+-- Updates every item as the caller and returns how many rows were affected.
+create function pg_temp.rename_all() returns int language plpgsql as $$
+declare k int;
+begin
+  update public.items set name = 'Hacked';
+  get diagnostics k = row_count;
+  return k;
+end $$;
+
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'admin@example.com'),
@@ -175,7 +186,7 @@ select is(
     where id = '10000000-0000-0000-0000-0000000000b1' and created_by is null),
   1, 'deleting the creator keeps the item and nulls created_by');
 
--- Row-level security: no access for clients until #16
+-- Row-level security (#16; the full matrix is in security_matrix.test.sql)
 select is(
   (select relrowsecurity from pg_class where oid = 'public.items'::regclass),
   true, 'row-level security is enabled');
@@ -183,32 +194,32 @@ select is(
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
-select throws_ok($$select * from public.items$$, '42501', null, 'admin cannot read items');
-select throws_ok(
-  $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Sneaky', '1 pc')$$,
-  '42501', null, 'admin cannot insert items');
-select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'admin cannot update items');
-select throws_ok($$delete from public.items$$, '42501', null, 'admin cannot delete items');
+select ok((select count(*) from public.items) > 0, 'admin can read items');
+select lives_ok(
+  $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Admin item', '1 pc')$$,
+  'admin can insert items');
+select lives_ok($$update public.items set name = 'Renamed' where name = 'Admin item'$$, 'admin can update items');
+select throws_ok($$delete from public.items$$, '42501', 'permission denied for table items', 'admin cannot delete items (P)');
 
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}', true);
-select throws_ok($$select * from public.items$$, '42501', null, 'buyer cannot read items');
-select throws_ok(
-  $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Sneaky', '1 pc')$$,
-  '42501', null, 'buyer cannot insert items');
-select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'buyer cannot update items');
-select throws_ok($$delete from public.items$$, '42501', null, 'buyer cannot delete items');
+select ok((select count(*) from public.items) > 0, 'buyer can read items');
+select lives_ok(
+  $$insert into public.items (id, name, unit, created_by) values (gen_random_uuid(), 'Buyer item', '1 pc', '00000000-0000-0000-0000-0000000000b1')$$,
+  'buyer can insert a plain item of their own');
+select is(pg_temp.rename_all(), 0, 'buyer cannot update items (0 rows)');
+select throws_ok($$delete from public.items$$, '42501', 'permission denied for table items', 'buyer cannot delete items (P)');
 
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}', true);
-select throws_ok($$select * from public.items$$, '42501', null, 'cashier cannot read items');
+select ok((select count(*) from public.items) > 0 and (select count(*) from public.items where not active) = 0, 'cashier reads active items only');
 select throws_ok(
   $$insert into public.items (id, name, unit) values (gen_random_uuid(), 'Sneaky', '1 pc')$$,
-  '42501', null, 'cashier cannot insert items');
-select throws_ok($$update public.items set name = 'Hacked'$$, '42501', null, 'cashier cannot update items');
-select throws_ok($$delete from public.items$$, '42501', null, 'cashier cannot delete items');
+  '42501', 'new row violates row-level security policy for table "items"', 'cashier cannot insert items (RLS)');
+select is(pg_temp.rename_all(), 0, 'cashier cannot update items (0 rows)');
+select throws_ok($$delete from public.items$$, '42501', 'permission denied for table items', 'cashier cannot delete items (P)');
 
 reset role;
 set local role anon;

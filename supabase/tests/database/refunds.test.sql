@@ -1,6 +1,10 @@
 begin;
 select plan(261);
 
+-- The security migration (#16) removes the PUBLIC execute default on new functions, so the
+-- temporary helpers below must be granted back to be callable after `set local role`.
+alter default privileges for role postgres grant execute on functions to public;
+
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'admin@example.com'),
@@ -508,10 +512,10 @@ select throws_ok($$truncate public.inventory_batches cascade$$, '23000', null, '
 select throws_ok($$truncate public.sale_line_allocations cascade$$, '23000', null, 'truncate sale_line_allocations cascade fails');
 
 -- Access
-select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name in ('refunds', 'refund_allocations') and grantee in ('anon', 'authenticated', 'PUBLIC')), 0, 'anon and authenticated have no privileges on the refund tables');
+select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name in ('refunds', 'refund_allocations') and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type not in ('SELECT', 'INSERT')))), 0, 'anon holds no privilege on the refund tables and authenticated only select and insert (#16)');
 select is((select relrowsecurity from pg_class where oid = 'public.refunds'::regclass), true, 'row-level security is enabled on refunds');
 select is((select relrowsecurity from pg_class where oid = 'public.refund_allocations'::regclass), true, 'row-level security is enabled on refund_allocations');
-select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('refunds', 'refund_allocations')), 0, 'there are no policies yet (#16)');
+select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('refunds', 'refund_allocations') and roles <> array['authenticated']::name[]), 0, 'no policy on the refund tables is for anon or public (#16)');
 select is((select count(*)::int from pg_trigger where tgrelid in ('public.refunds'::regclass, 'public.refund_allocations'::regclass) and not tgisinternal and tgenabled <> 'A'), 0, 'every trigger on the refund tables is enabled always');
 select is((select count(*)::int from pg_proc where proname in ('refunds_before_insert', 'refunds_return_stock') and pronamespace = 'public'::regnamespace and proconfig = array['search_path=""'] and prosecdef), 2, 'the trigger functions are security definer with an empty search_path');
 select is((select count(*)::int from pg_proc p where proname in ('refunds_before_insert', 'refunds_return_stock') and pronamespace = 'public'::regnamespace and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))), 0, 'execute on the trigger functions is revoked from anon and authenticated');
@@ -519,11 +523,13 @@ select is((select count(*)::int from pg_proc where proname = 'refunds_return_sto
 reset role;
 set local role authenticated;
 select pg_temp.who('a1');
-select throws_ok($$select * from public.refunds$$, '42501', null, 'authenticated cannot select refunds');
-select throws_ok($$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values (gen_random_uuid(), 'b0000000-0000-0000-0000-000000000001', 1, 'x', 'cash', '00000000-0000-0000-0000-0000000000a1', now())$$, '42501', null, 'authenticated cannot insert into refunds');
+select ok((select count(*) from public.refunds) > 0, 'admin can select refunds');
+select pg_temp.who('b1');
+select throws_ok($$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values (gen_random_uuid(), gen_random_uuid(), 1, 'x', 'cash', '00000000-0000-0000-0000-0000000000b1', now())$$, '42501', 'new row violates row-level security policy for table "refunds"', 'a buyer cannot insert into refunds (RLS)');
+select pg_temp.who('a1');
 select throws_ok($$update public.refunds set quantity = 5$$, '42501', null, 'authenticated cannot update refunds');
 select throws_ok($$delete from public.refunds$$, '42501', null, 'authenticated cannot delete from refunds');
-select throws_ok($$select * from public.refund_allocations$$, '42501', null, 'authenticated cannot select refund_allocations');
+select ok((select count(*) from public.refund_allocations) > 0, 'admin can select refund_allocations');
 select throws_ok($$insert into public.refund_allocations (refund_id, quantity) values (gen_random_uuid(), 1)$$, '42501', null, 'authenticated cannot insert into refund_allocations');
 select throws_ok($$update public.refund_allocations set quantity = 5$$, '42501', null, 'authenticated cannot update refund_allocations');
 select throws_ok($$delete from public.refund_allocations$$, '42501', null, 'authenticated cannot delete from refund_allocations');
