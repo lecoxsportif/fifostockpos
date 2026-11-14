@@ -1,4 +1,11 @@
 begin;
+
+-- The dev seed (#21) is in the database; remove it inside this transaction (rolled back at the
+-- end) so the hard-coded counts below hold.
+delete from public.inventory_batches where id::text like '5eed%';
+delete from public.purchase_submissions where id::text like '5eed%';
+delete from public.items where id::text like '5eed%';
+delete from auth.users where id::text like '5eed%';
 select plan(2027);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal

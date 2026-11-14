@@ -24,3 +24,22 @@ port = 54323
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:3000"
+# Sign-up is closed here. Do NOT set enable_signup in [auth.email]: this CLI maps it to
+# "email provider disabled", which also blocks password sign-in. Staff accounts are
+# created by an Admin with the service key (#44). Changes to this file need
+# `supabase stop` then `supabase start`.
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 8
+password_requirements = ""
+
+[auth.email]
+enable_confirmations = false
+double_confirm_changes = true
+
+# The seed runs on `supabase db reset` and on the first `supabase start`.
+# Do not add a [remotes.*] section with seed settings: it would let
+# `supabase db push --include-seed` put the fake accounts on a hosted project.
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]

@@ -27,9 +27,10 @@ pnpm format      # auto-format with Prettier
 
 ```sh
 supabase start      # start the local stack (Docker must be running)
-supabase db reset   # apply everything in supabase/migrations
+supabase db reset   # apply everything in supabase/migrations, then supabase/seed.sql
 pnpm test:db        # run the pgTAP tests (supabase test db)
 pnpm test:storage   # HTTP tests of the photo bucket (scripts/storage-e2e.mjs)
+pnpm test:auth      # sign-up, sign-in and seed tests (scripts/auth-e2e.mjs)
 supabase stop       # stop the stack
 ```
 
@@ -144,3 +145,26 @@ curl -X POST "$API_URL/functions/v1/photo-integrity" -H "Authorization: Bearer $
 ```
 
 In a deployed project nothing calls the function yet, so until #125 is done a project records upload times but no hashes.
+
+## Seed data (local development only)
+
+`supabase/seed.sql` gives a developer four accounts and a little stock data. `supabase db reset` applies the migrations and then the seed (wired in `[db.seed]` in `supabase/config.toml`); a first `supabase start` runs it too.
+
+| Role     | Email                        | Password               | Profile                    |
+| -------- | ---------------------------- | ---------------------- | -------------------------- |
+| Admin    | `admin@fifostockpos.test`    | `Dev-Admin-Pass-01`    | role `admin`, active       |
+| Buyer    | `buyer@fifostockpos.test`    | `Dev-Buyer-Pass-01`    | role `buyer`, active       |
+| Cashier  | `cashier@fifostockpos.test`  | `Dev-Cashier-Pass-01`  | role `cashier`, active     |
+| Inactive | `inactive@fifostockpos.test` | `Dev-Inactive-Pass-01` | role `cashier`, not active |
+
+These accounts and passwords are fake and must never be used in production.
+
+The data: items `Rice 50kg` and `Tomato Paste 400g`, three purchase submissions from the seed buyer (two approved, one pending) and two Rice batches (one active, one queued). All seed ids start with `5eed`.
+
+- `supabase db reset` recreates the database empty, so afterwards it is exactly the seed again.
+- To re-run only the seed on the running stack: `docker exec -i supabase_db_fifostockpos psql -U postgres -v ON_ERROR_STOP=1 < supabase/seed.sql`. Every insert is `on conflict do nothing`, so nothing is duplicated, and only the four profile roles are re-applied. A re-run does not restore changed data (for example, a pending submission that someone approved stays approved); use `supabase db reset` for that.
+- The seed refuses to run (`seed.sql refuses to run: this is not the local Supabase stack`) unless the database setting `app.settings.jwt_secret` is the published local default. `config.toml` must not get a `[remotes.*]` section with seed settings.
+- Changes to `supabase/config.toml` need `supabase stop` then `supabase start`.
+- Sign-up is closed (`[auth] enable_signup = false`, no anonymous sign-ins, minimum password length 8); accounts are created with the service key (#44). Do not set `enable_signup = false` under `[auth.email]`: this CLI turns it into "email provider disabled", which also blocks password sign-in.
+- `pnpm test:auth` (`scripts/auth-e2e.mjs`) checks the config, sign-up, sign-in, the inactive user and the seed against the running stack. It refuses to run unless `API_URL` is `localhost`, `127.0.0.1` or `[::1]` on port 54321, and removes every user it creates.
+- `supabase test db` does not reset the database, so the seed is present when the pgTAP tests run; `security_matrix.test.sql` removes the seed inside its own transaction.
