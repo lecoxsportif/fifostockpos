@@ -515,13 +515,13 @@ describe("README Node numbers", () => {
 
   it("fails on a wrong version in the CI paragraph", () => {
     const o = out(readme.replace("and `26` (the", "and `28` (the"));
-    expect(o).toContain('line 70 (Continuous integration): version "28"');
+    expect(o).toContain('line 71 (Continuous integration): version "28"');
     expect(o).toContain('matrix entry "26" is not mentioned');
   });
 
   it("fails on a backticked >=N that engines does not have", () => {
     expect(out(readme.replace("`>=26`", "`>=28`"))).toContain(
-      'line 70 (Continuous integration): ">=28" is not an open-ended clause',
+      'line 71 (Continuous integration): ">=28" is not an open-ended clause',
     );
   });
 
@@ -537,7 +537,7 @@ describe("README Node numbers", () => {
       "`^22.13.0 || ^24.4.0 || >=26`",
     );
     expect(out(edited)).toContain(
-      'line 83 (Reviewing the Node version): engines "^22.13.0 || ^24.4.0 || >=26" but engines.node in package.json is "^22.13.0 || ^24.3.0 || >=26"',
+      'line 84 (Reviewing the Node version): engines "^22.13.0 || ^24.4.0 || >=26" but engines.node in package.json is "^22.13.0 || ^24.3.0 || >=26"',
     );
   });
 
@@ -634,7 +634,7 @@ describe("README Node numbers", () => {
       );
       expect(
         out(wrap("(the pin, currently 24)", "(the pin,\n  currently\n  22)")),
-      ).toContain('line 82 (Reviewing the Node version): pin "22"');
+      ).toContain('line 83 (Reviewing the Node version): pin "22"');
     });
 
     it("still fails for a genuinely missing anchor", () => {

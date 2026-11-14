@@ -29,10 +29,11 @@ pnpm format      # auto-format with Prettier
 supabase start      # start the local stack (Docker must be running)
 supabase db reset   # apply everything in supabase/migrations
 pnpm test:db        # run the pgTAP tests (supabase test db)
+pnpm test:storage   # HTTP tests of the photo bucket (scripts/storage-e2e.mjs)
 supabase stop       # stop the stack
 ```
 
-If `pnpm test:db` fails with a Docker or connection error, start Docker and run `supabase start`, then try again.
+If `pnpm test:db` fails with a Docker or connection error, start Docker and run `supabase start`, then try again. `pnpm test:storage` reads `API_URL`, `ANON_KEY` and `SERVICE_ROLE_KEY` from the environment or, if they are unset, from `supabase status -o env`. It creates and removes its own users and files, so it can run twice in a row. Neither it nor the pgTAP tests run in CI yet (#56), and `pnpm test` does not run them.
 
 ## Mobile app
 
@@ -93,3 +94,19 @@ The Node 22 date in the triggers list was last verified on 2026-11-13 against th
 - `apps/mobile` - Expo (React Native) mobile app
 - `apps/` - other applications will be added here
 - `packages/` - shared packages (empty for now)
+
+## Purchase photos (Storage)
+
+Photos for purchase submissions live in one private bucket, `purchase-photos`, created by the migration `20261114120000_storage_purchase_photos.sql` together with its two policies on `storage.objects`:
+
+- An active Buyer can add a photo, only as `<own user id>/<file>` (one folder level). `<file>` matches `^[A-Za-z0-9_-]{1,100}\.(jpg|jpeg|png|webp)$` (lowercase extension). A buyer can never replace, delete, move, copy, list or download a photo, not even their own. An inactive buyer is refused at once, even with a still-valid token
+- Only an active Admin can read photos (download, list, and short-lived signed URLs). The Admin cannot upload, overwrite or delete
+- Everyone else (cashier, no role, inactive users, anonymous) can do nothing. The bucket is not public
+- Limits come from the bucket row: 5 MiB (5242880 bytes) per file, and the declared `Content-Type` must be `image/jpeg`, `image/png` or `image/webp`. The global `[storage] file_size_limit` is not set in `supabase/config.toml`, so the CLI default (50 MiB) applies; it must stay at or above 5 MiB
+- Storage checks the declared `Content-Type`, not the bytes: a text file sent as `image/jpeg` is accepted (#124)
+- Storage sends every error as HTTP 400 with the real code in the JSON body: 403 for a rejected path, role or overwrite (`new row violates row-level security policy`), 413 for a file over 5 MiB, 415 for a wrong type, 409 `Duplicate` for an existing path, 404 `Object not found` for read attempts that are not allowed. Clients must read the body `statusCode`
+- A second upload to an existing path is 409 without `x-upsert`, and 403 with `x-upsert: true` (there is no UPDATE policy). A retry after a lost response therefore gets 409: a client must treat 409 on its own path as "already uploaded" (#23, #29)
+- A signed URL works for anyone who holds it until it expires; there is no revocation. Clients request 300 seconds (#37, #51); the server does not cap `expiresIn`
+- `purchase_submissions.photo_path` holds the stored path (`<user id>/<file>`, no bucket name, no leading slash). The database does not check that the object exists, nor that the path starts with the buyer's id (#122)
+
+The pgTAP file `supabase/tests/database/storage_photos.test.sql` covers the bucket row, the policy inventory (the security matrix test covers only the `public` schema) and the row level security rules. `scripts/storage-e2e.mjs` covers what the Storage service enforces: size, type, signed URLs, the public URL and the error statuses.

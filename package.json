@@ -11,6 +11,7 @@
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc --noEmit && pnpm --filter mobile exec tsc --noEmit",
     "test:db": "supabase test db",
+    "test:storage": "node scripts/storage-e2e.mjs",
     "format": "prettier --write ."
   },
   "devDependencies": {
