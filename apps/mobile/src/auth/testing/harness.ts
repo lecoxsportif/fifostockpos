@@ -1,0 +1,208 @@
+import { createAuthService, type AuthService } from "../service";
+import { PROFILE_KEY, SESSION_KEY } from "../constants";
+import {
+  AuthError,
+  type AuthClient,
+  type AuthTokens,
+  type CachedProfile,
+  type DataLayerPort,
+  type KeyValueStore,
+  type ProfileRow,
+} from "../types";
+
+export const T0 = Date.UTC(2026, 10, 14, 12, 0, 0);
+
+export interface Account {
+  email: string;
+  password: string;
+  id: string;
+  profile: ProfileRow | null;
+}
+
+/** The seed accounts (README "Seed data"); passwords are the public dev ones. */
+export const ACCOUNTS = {
+  cashier: acct("cashier@fifostockpos.test", "Dev-Cashier-Pass-01", "c1", {
+    role: "cashier",
+    active: true,
+  }),
+  cashier2: acct("cashier2@fifostockpos.test", "Dev-Cashier2-Pass-01", "c2", {
+    role: "cashier",
+    active: true,
+  }),
+  buyer: acct("buyer@fifostockpos.test", "Dev-Buyer-Pass-01", "b1", {
+    role: "buyer",
+    active: true,
+  }),
+  buyer2: acct("buyer2@fifostockpos.test", "Dev-Buyer2-Pass-01", "b2", {
+    role: "buyer",
+    active: true,
+  }),
+  admin: acct("admin@fifostockpos.test", "Dev-Admin-Pass-01", "a1", {
+    role: "admin",
+    active: true,
+  }),
+  inactive: acct("inactive@fifostockpos.test", "Dev-Inactive-Pass-01", "i1", {
+    role: "cashier",
+    active: false,
+  }),
+} satisfies Record<string, Account>;
+
+function acct(
+  email: string,
+  password: string,
+  n: string,
+  profile: ProfileRow | null,
+): Account {
+  return {
+    email,
+    password,
+    id: `00000000-0000-4000-8000-0000000000${n.padEnd(2, "0")}`,
+    profile,
+  };
+}
+
+export class FakeStore implements KeyValueStore {
+  readonly data = new Map<string, string>();
+  readonly writes: string[] = [];
+  getFails = false;
+  deleteFails: string | boolean = false;
+  /** Resolves getItem only when called; used to hold the Loading gate. */
+  gate: Promise<void> | null = null;
+
+  async getItem(key: string) {
+    if (this.gate) await this.gate;
+    if (this.getFails) throw new Error("keystore unavailable");
+    return this.data.get(key) ?? null;
+  }
+  async setItem(key: string, value: string) {
+    this.writes.push(key);
+    this.data.set(key, value);
+  }
+  async deleteItem(key: string) {
+    if (this.deleteFails === true || this.deleteFails === key)
+      throw new Error("keystore unavailable");
+    this.data.delete(key);
+  }
+  keys() {
+    return [...this.data.keys()].sort();
+  }
+}
+
+export const tokensFor = (
+  a: Account,
+  over: Partial<AuthTokens> = {},
+): AuthTokens => ({
+  accessToken: `access-${a.id}-1`,
+  refreshToken: `refresh-${a.id}-1`,
+  expiresAt: Math.floor(T0 / 1000) + 3600,
+  userId: a.id,
+  email: a.email,
+  ...over,
+});
+
+export function seedStore(
+  store: FakeStore,
+  a: Account,
+  opts: {
+    tokens?: Partial<AuthTokens>;
+    profile?: Partial<CachedProfile>;
+  } = {},
+) {
+  store.data.set(SESSION_KEY, JSON.stringify(tokensFor(a, opts.tokens)));
+  store.data.set(
+    PROFILE_KEY,
+    JSON.stringify({
+      userId: a.id,
+      role: a.profile?.role ?? null,
+      active: a.profile?.active ?? false,
+      cachedAt: T0,
+      ...opts.profile,
+    }),
+  );
+}
+
+export class FakeClient implements AuthClient {
+  readonly log: string[] = [];
+  accounts: Account[] = Object.values(ACCOUNTS);
+  /** Set to make every call reject with this kind. */
+  failAll: AuthError | null = null;
+  profileOverride: ProfileRow | null | undefined = undefined;
+  hold: Promise<void> | null = null;
+  private n = 1;
+
+  signInWithPassword = jest.fn(async (email: string, password: string) => {
+    this.log.push("signIn");
+    if (this.hold) await this.hold;
+    if (this.failAll) throw this.failAll;
+    const a = this.accounts.find((x) => x.email === email);
+    if (!a || a.password !== password)
+      throw new AuthError("invalid_credentials");
+    return tokensFor(a);
+  });
+
+  refreshSession = jest.fn(async (refreshToken: string) => {
+    this.log.push("refresh");
+    if (this.failAll) throw this.failAll;
+    const a = this.accounts.find((x) => refreshToken.includes(x.id));
+    if (!a) throw new AuthError("session_ended");
+    this.n += 1;
+    return tokensFor(a, {
+      accessToken: `access-${a.id}-${this.n}`,
+      refreshToken: `refresh-${a.id}-${this.n}`,
+    });
+  });
+
+  fetchProfile = jest.fn(async (_token: string, userId: string) => {
+    this.log.push("profile");
+    if (this.failAll) throw this.failAll;
+    if (this.profileOverride !== undefined) return this.profileOverride;
+    return this.accounts.find((x) => x.id === userId)?.profile ?? null;
+  });
+
+  signOut = jest.fn(async () => {
+    this.log.push("signOut");
+    if (this.failAll) throw this.failAll;
+  });
+
+  get calls() {
+    return this.log.length;
+  }
+}
+
+export interface Env {
+  clock: { ms: number };
+  store: FakeStore;
+  client: FakeClient;
+  layer: { connect: jest.Mock; clearLocalData: jest.Mock };
+  layerCreated: jest.Mock;
+  service: AuthService;
+}
+
+export function makeEnv(
+  opts: { store?: FakeStore; client?: FakeClient } = {},
+): Env {
+  const clock = { ms: T0 };
+  const store = opts.store ?? new FakeStore();
+  const client = opts.client ?? new FakeClient();
+  const layer = {
+    connect: jest.fn(async () => {}),
+    clearLocalData: jest.fn<Promise<void>, [{ discardPending?: boolean }?]>(
+      async () => {},
+    ),
+  };
+  const layerCreated = jest.fn();
+  const service = createAuthService({
+    client,
+    store,
+    createDataLayer: (session) => {
+      layerCreated(session);
+      return layer as unknown as DataLayerPort;
+    },
+    now: () => clock.ms,
+  });
+  return { clock, store, client, layer, layerCreated, service };
+}
+
+export const flush = async (n = 10) => {
+  for (let i = 0; i < n; i++) await Promise.resolve();
+};

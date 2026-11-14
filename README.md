@@ -238,3 +238,13 @@ Code: `apps/mobile/src/db/`. The app reads and writes a local PowerSync (SQLite)
 - A record the server permanently rejects is moved to `failed_uploads` and the queue moves on; network errors, 5xx, 408, 429, deadlocks and an expired token are retried. Writes are validated with the shared zod schemas before anything is queued.
 - A phone holds one user's data: `connect()` throws `DifferentUserError` for another user, and `clearLocalData()` (sign-out) throws `PendingUploadsError` while records are unsent unless `{ discardPending: true }`.
 - Environment variables (Expo inlines `EXPO_PUBLIC_*` at build time): `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` and `EXPO_PUBLIC_POWERSYNC_URL`. An Android emulator reaches the host as `10.0.2.2` (for example `http://10.0.2.2:54321`), not `127.0.0.1`.
+
+### Mobile sign-in (#24)
+
+Code: `apps/mobile/src/auth/` (logic and screens) and the routes in `apps/mobile/app/`. Auth talks to Supabase Auth (GoTrue) and the own `profiles` row with plain `fetch`, no `@supabase/supabase-js`. The role comes from `profiles`, never from the token.
+
+- Interfaces (`types.ts`): `AuthClient` (`signInWithPassword`, `refreshSession`, `fetchProfile`, `signOut`), `KeyValueStore`, `SignOutBlocker` and `DataLayerPort`. Only `gotrue-client.ts` calls `fetch` and only `secure-store.ts` imports `expo-secure-store`, so Jest runs with fakes (`src/auth/testing/`). `registerSignOutBlocker(blocker)` (from `src/auth`) lets #34 stop sign-out while a shift is open; by default nothing blocks.
+- Secure storage keys: `fifostockpos.session` (`{accessToken, refreshToken, expiresAt, userId, email}`) and `fifostockpos.profile` (`{userId, role, active, cachedAt}`). Unreadable storage counts as signed out. The cached profile is used offline however old and is refreshed online (sign-in, startup, foreground at most once a minute, "Check again").
+- Routes (`app/`): `/sign-in`, `/pos` (Cashier), `/intake` (Buyer), `/admin` (Admin), `/no-access` (no role, no profile or inactive). Every user is sent to their own home from every other route, and signed-out users to `/sign-in`; the table is the test matrix in `src/auth/routes.test.tsx`.
+- Environment variables used: `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` (read in `src/db/config.ts` only).
+- To try it: sign in with the accounts of the "Seed data" table (the inactive one lands on "No access").

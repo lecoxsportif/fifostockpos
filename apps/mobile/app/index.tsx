@@ -1,5 +1,5 @@
-import { Text } from "react-native";
+import { HomeRedirect } from "../src/auth/guards";
 
-export default function Home() {
-  return <Text>FIFO Stock &amp; POS</Text>;
+export default function Index() {
+  return <HomeRedirect />;
 }

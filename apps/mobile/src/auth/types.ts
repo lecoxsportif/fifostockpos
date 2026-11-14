@@ -1,0 +1,82 @@
+import type { Role } from "@fifostockpos/shared";
+import type { DataLayer } from "../db";
+
+export type { Role };
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  /** Epoch seconds. */
+  expiresAt: number;
+  userId: string;
+  email: string;
+}
+
+/** A row of `profiles`. `role` is any string the server holds, or null. */
+export interface ProfileRow {
+  role: string | null;
+  active: boolean;
+}
+
+export interface AuthClient {
+  signInWithPassword(email: string, password: string): Promise<AuthTokens>;
+  refreshSession(refreshToken: string): Promise<AuthTokens>;
+  /** null means there is no profile row. */
+  fetchProfile(accessToken: string, userId: string): Promise<ProfileRow | null>;
+  signOut(accessToken: string): Promise<void>;
+}
+
+export type AuthErrorKind =
+  | "invalid_credentials"
+  | "offline"
+  | "timeout"
+  | "rate_limited"
+  | "banned"
+  | "invalid_request"
+  | "session_ended"
+  | "unauthorized"
+  | "server";
+
+export class AuthError extends Error {
+  readonly kind: AuthErrorKind;
+  constructor(kind: AuthErrorKind, message?: string) {
+    super(message ?? `Auth request failed: ${kind}`);
+    this.name = "AuthError";
+    this.kind = kind;
+  }
+}
+
+export interface KeyValueStore {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  deleteItem(key: string): Promise<void>;
+}
+
+/** A message means "blocked", null means "allowed". */
+export type SignOutBlocker = () => string | null | Promise<string | null>;
+
+export type DataLayerPort = Pick<DataLayer, "connect" | "clearLocalData">;
+
+/** What is kept in secure storage under `fifostockpos.profile`. */
+export interface CachedProfile {
+  userId: string;
+  role: Role | null;
+  active: boolean;
+  /** Epoch ms. */
+  cachedAt: number;
+}
+
+/** Which home a user has. "none" is the No access case. */
+export type Access = Role | "none";
+
+export type AuthState =
+  | { status: "loading" }
+  | { status: "signedOut"; notice: string | null }
+  | {
+      status: "signedIn";
+      userId: string;
+      email: string;
+      role: Role | null;
+      active: boolean;
+      access: Access;
+    };
