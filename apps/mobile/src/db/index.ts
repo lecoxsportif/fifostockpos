@@ -1,5 +1,5 @@
 export { createDataLayer, type DataLayer } from "./data-layer";
-export type { DataLayerOptions } from "./data-layer";
+export type { DataLayerOptions, MySubmissionRow } from "./data-layer";
 export type { FailedUploadRow } from "./connector";
 export {
   DifferentUserError,

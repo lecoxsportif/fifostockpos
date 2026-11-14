@@ -14,6 +14,12 @@ import type {
 
 const DB_FILENAME = "fifostockpos.db";
 
+/**
+ * `getCrudBatch` returns the oldest `limit` queue entries (SDK default 100, no offset);
+ * a smaller limit would report entry 101 onward as not queued.
+ */
+export const QUEUE_READ_LIMIT = 100000;
+
 function statusOf(db: PowerSyncDatabase): SyncStatusInfo {
   const s = db.currentStatus;
   return { connected: s.connected, lastSyncedAt: s.lastSyncedAt ?? null };
@@ -76,6 +82,31 @@ export function toLocalDatabase(db: PowerSyncDatabase): LocalDatabase {
         { onChange: push },
         { tables: ["ps_crud"], signal: options?.signal },
       );
+    },
+    async getQueuedIds(table) {
+      const batch = await db.getCrudBatch(QUEUE_READ_LIMIT);
+      if (batch === null) return [];
+      const ids = new Set<string>();
+      for (const entry of batch.crud) {
+        // UpdateType is a string enum ("PUT" | "PATCH" | "DELETE").
+        if (entry.table === table && String(entry.op) === "PUT") {
+          ids.add(entry.id);
+        }
+      }
+      return [...ids];
+    },
+    watchQueuedIds(table, cb, options) {
+      const signal = options?.signal;
+      const push = () => {
+        local.getQueuedIds(table).then(
+          (ids) => {
+            if (signal?.aborted !== true) cb(ids);
+          },
+          () => undefined,
+        );
+      };
+      push();
+      db.onChange({ onChange: push }, { tables: ["ps_crud"], signal });
     },
     status: () => statusOf(db),
     onStatusChange(cb) {

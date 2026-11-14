@@ -29,10 +29,17 @@ interface Watcher {
   signal?: AbortSignal;
 }
 
+interface QueueWatcher {
+  table: string;
+  cb: (ids: string[]) => void;
+  signal?: AbortSignal;
+}
+
 export class FakeDatabase implements LocalDatabase {
   private readonly sqlite = new DatabaseSync(":memory:");
   private readonly watchers = new Set<Watcher>();
   private readonly pendingWatchers = new Set<(count: number) => void>();
+  private readonly queueWatchers = new Set<QueueWatcher>();
   private readonly statusListeners = new Set<(s: SyncStatusInfo) => void>();
   private lock: Promise<unknown> = Promise.resolve();
   private txCounter = 0;
@@ -42,6 +49,8 @@ export class FakeDatabase implements LocalDatabase {
   disconnectAndClearCalls = 0;
   /** Set to make the next disconnectAndClear reject, like an SDK failure. */
   failClear: Error | null = null;
+  /** Set to make the queue reads (getQueuedIds, watchQueuedIds) reject while set. */
+  failReads: Error | null = null;
 
   constructor() {
     this.sqlite.function("uuid", () => randomUUID());
@@ -163,6 +172,40 @@ export class FakeDatabase implements LocalDatabase {
     queueMicrotask(() => cb(this.queueCount()));
   }
 
+  watchQueuedIds(
+    table: string,
+    cb: (ids: string[]) => void,
+    options?: WatchOptions,
+  ): void {
+    const watcher: QueueWatcher = { table, cb, signal: options?.signal };
+    options?.signal?.addEventListener("abort", () =>
+      this.queueWatchers.delete(watcher),
+    );
+    this.queueWatchers.add(watcher);
+    queueMicrotask(() => this.deliverQueue(watcher));
+  }
+
+  private deliverQueue(w: QueueWatcher): void {
+    if (w.signal?.aborted) {
+      this.queueWatchers.delete(w);
+      return;
+    }
+    if (this.failReads !== null) return; // a rejected read is swallowed
+    w.cb(this.queuedIds(w.table));
+  }
+
+  private queuedIds(table: string): string[] {
+    return this.all(
+      `SELECT row_id FROM ps_crud WHERE tbl = ? AND op = 'PUT' GROUP BY row_id ORDER BY min(seq)`,
+      [table],
+    ).map((r) => String(r.row_id));
+  }
+
+  async getQueuedIds(table: string): Promise<string[]> {
+    if (this.failReads !== null) throw this.failReads;
+    return this.queuedIds(table);
+  }
+
   private deliver(w: Watcher): void {
     if (w.signal?.aborted) {
       this.watchers.delete(w);
@@ -175,6 +218,7 @@ export class FakeDatabase implements LocalDatabase {
     for (const w of [...this.watchers]) this.deliver(w);
     const count = this.queueCount();
     for (const cb of [...this.pendingWatchers]) cb(count);
+    for (const w of [...this.queueWatchers]) this.deliverQueue(w);
   }
 
   private queueCount(): number {

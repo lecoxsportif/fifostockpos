@@ -52,6 +52,21 @@ export interface LocalDatabase {
   getUploadQueueStats(): Promise<{ count: number }>;
   /** Calls back with the queued row count now and whenever the queue changes. */
   watchPendingCount(cb: (count: number) => void, options?: WatchOptions): void;
+  /**
+   * The unique record ids of the queued `PUT` entries of `table`, oldest first (`[]`
+   * when none). Never read `ps_crud` with SQL: its columns differ per implementation.
+   */
+  getQueuedIds(table: string): Promise<string[]>;
+  /**
+   * Calls back (asynchronously) now and after every change to the upload queue with
+   * `getQueuedIds(table)`. A rejected read is swallowed (the last value stays); nothing
+   * is called back after `options.signal` aborts.
+   */
+  watchQueuedIds(
+    table: string,
+    cb: (ids: string[]) => void,
+    options?: WatchOptions,
+  ): void;
   status(): SyncStatusInfo;
   /** Returns the function that removes the listener. */
   onStatusChange(cb: (status: SyncStatusInfo) => void): () => void;

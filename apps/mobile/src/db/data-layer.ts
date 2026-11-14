@@ -181,6 +181,19 @@ const mapSubmission = (r: Row): Submission => ({
   rejectionReason: strOrNull(r.rejection_reason),
 });
 
+/** One row of "My submissions": the submission, its item's name and queue state. */
+export interface MySubmissionRow {
+  submission: Submission;
+  itemName: string | null;
+  /** True while a `PUT` of the row waits in the upload queue. */
+  queued: boolean;
+}
+
+const MY_SUBMISSIONS_SQL = `SELECT s.*, i.name AS item_name
+  FROM purchase_submissions s LEFT JOIN items i ON i.id = s.item_id
+  WHERE s.buyer_id = ?
+  ORDER BY replace(substr(s.captured_at, 1, 19), 'T', ' ') DESC, s.id`;
+
 const mapFailed = (r: Row): FailedUploadRow => ({
   id: String(r.id),
   tableName: String(r.table_name),
@@ -793,6 +806,58 @@ export function createDataLayer(options: DataLayerOptions) {
         "SELECT * FROM purchase_submissions ORDER BY captured_at DESC, id",
       );
       return rows.map(mapSubmission);
+    },
+    /**
+     * The signed-in buyer's submissions (newest `captured_at` first), live and local.
+     * Rows and queue are re-read together on any change of either, and a result that is
+     * older than the latest read is dropped, so a just-saved row is never `queued: false`.
+     */
+    watchMine(cb: (rows: MySubmissionRow[]) => void): () => void {
+      const userId = session.userId;
+      const controller = new AbortController();
+      const { signal } = controller;
+      let latest = 0;
+      let scheduled = false;
+      const refresh = async (): Promise<void> => {
+        const run = ++latest;
+        try {
+          // Rows first, then the queue: a write in between is followed by a new run.
+          const rows = await db.getAll(MY_SUBMISSIONS_SQL, [userId]);
+          const queued = new Set(await db.getQueuedIds("purchase_submissions"));
+          if (signal.aborted || run !== latest) return;
+          cb(
+            rows.map((r) => ({
+              submission: mapSubmission(r),
+              itemName: r.item_name == null ? null : String(r.item_name),
+              queued: queued.has(String(r.id)),
+            })),
+          );
+        } catch {
+          // a rejected read: the previous value stays
+        }
+      };
+      // Triggers of one tick (a save fires the table and the queue watch) share a read.
+      const trigger = (): void => {
+        if (scheduled || signal.aborted) return;
+        scheduled = true;
+        queueMicrotask(() => {
+          scheduled = false;
+          if (!signal.aborted) void refresh();
+        });
+      };
+      try {
+        db.watch(
+          "SELECT (SELECT count(*) FROM purchase_submissions) AS s, (SELECT count(*) FROM items) AS i",
+          [],
+          { onResult: trigger },
+          { signal },
+        );
+        db.watchPendingCount(trigger, { signal });
+      } catch (error) {
+        controller.abort();
+        throw error;
+      }
+      return () => controller.abort();
     },
   };
 
