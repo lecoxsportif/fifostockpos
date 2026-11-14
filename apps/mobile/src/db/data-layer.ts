@@ -222,20 +222,67 @@ function watchRows<T>(
   params: unknown[],
   map: (r: Row) => T,
   cb: (rows: T[]) => void,
+  onError?: (e: Error) => void,
 ): () => void {
   const controller = new AbortController();
-  db.watch(
-    sql,
-    params,
-    {
-      onResult: (rows) => {
-        if (!controller.signal.aborted) cb(rows.map(map));
+  try {
+    db.watch(
+      sql,
+      params,
+      {
+        onResult: (rows) => {
+          if (!controller.signal.aborted) cb(rows.map(map));
+        },
+        ...(onError ? { onError } : {}),
       },
-    },
-    { signal: controller.signal },
-  );
+      { signal: controller.signal },
+    );
+  } catch (error) {
+    controller.abort(); // nothing may be left running
+    throw error;
+  }
   return () => controller.abort();
 }
+
+/** Escapes `%`, `_` and `\` so they match literally in `LIKE ? ESCAPE '\'`. */
+export function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/** An item a Cashier can sell, with the price and stock state the phone holds. */
+export interface SellableItem {
+  id: string;
+  name: string;
+  barcode: string | null;
+  unit: string;
+  currentPrice: number | null;
+  stockState: "ok" | "low" | "out";
+}
+
+const SELLABLE_SELECT =
+  "SELECT i.id, i.name, i.barcode, i.unit, p.current_price, p.stock_state FROM items i LEFT JOIN item_price_state p ON p.id = i.id WHERE i.active = 1";
+const SELLABLE_WATCH_SQL = `${SELLABLE_SELECT} AND i.name LIKE ? ESCAPE '\\' ORDER BY i.name COLLATE NOCASE, i.id`;
+const SELLABLE_BARCODE_SQL = `${SELLABLE_SELECT} AND i.barcode = ? ORDER BY i.id LIMIT 1`;
+
+/** Whole, >= 0, safe integer; text only as digits with optional `.` and zeros. */
+function strictPrice(v: unknown): number | null {
+  let n: number;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string" && /^\d+(\.0+)?$/.test(v)) n = Number(v);
+  else return null;
+  if (!Number.isSafeInteger(n) || n < 0) return null;
+  return n === 0 ? 0 : n; // never -0
+}
+
+const mapSellable = (r: Row): SellableItem => ({
+  id: String(r.id),
+  name: String(r.name),
+  barcode: strOrNull(r.barcode),
+  unit: String(r.unit),
+  currentPrice: strictPrice(r.current_price),
+  stockState:
+    r.stock_state === "ok" || r.stock_state === "low" ? r.stock_state : "out",
+});
 
 type ValidSubmissionRow = ReturnType<typeof validateSubmission>;
 
@@ -338,8 +385,7 @@ export function createDataLayer(options: DataLayerOptions) {
       text: string,
       options: { activeOnly?: boolean; limit?: number } = {},
     ): Promise<Item[]> {
-      const escaped = text.replace(/[\\%_]/g, (c) => `\\${c}`);
-      const params: unknown[] = [`%${escaped}%`];
+      const params: unknown[] = [`%${escapeLike(text)}%`];
       let sql = "SELECT * FROM items WHERE name LIKE ? ESCAPE '\\'";
       if (options.activeOnly) sql += " AND active = 1";
       sql += " ORDER BY name COLLATE NOCASE, id";
@@ -361,6 +407,30 @@ export function createDataLayer(options: DataLayerOptions) {
             stockState: String(row.stock_state),
           }
         : null;
+    },
+  };
+
+  const sellable = {
+    /**
+     * Active items with price and stock state, live and local. `search` is trimmed and
+     * matches the name (empty means all). Errors keep the previous list.
+     */
+    watch(search: string, cb: (rows: SellableItem[]) => void): () => void {
+      const text = search.trim();
+      const pattern = text === "" ? "%" : `%${escapeLike(text)}%`;
+      return watchRows(
+        db,
+        SELLABLE_WATCH_SQL,
+        [pattern],
+        mapSellable,
+        cb,
+        () => undefined,
+      );
+    },
+    async findByBarcode(barcode: string): Promise<SellableItem | null> {
+      if (barcode.trim() === "") return null;
+      const row = await getOne(SELLABLE_BARCODE_SQL, [barcode]);
+      return row ? mapSellable(row) : null;
     },
   };
 
@@ -923,6 +993,7 @@ export function createDataLayer(options: DataLayerOptions) {
   return {
     connector,
     items,
+    sellable,
     shifts,
     sales,
     refunds,

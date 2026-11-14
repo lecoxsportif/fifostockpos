@@ -61,6 +61,7 @@ export type DataLayerPort = Pick<
   "connect" | "clearLocalData" | "watchPendingCount" | "failedUploads" | "newId"
 > & {
   items: Pick<DataLayer["items"], "findByBarcode" | "search" | "get">;
+  sellable: Pick<DataLayer["sellable"], "watch" | "findByBarcode">;
   submissions: Pick<
     DataLayer["submissions"],
     "record" | "recordMakola" | "watchMine" | "retryFailedPhoto"

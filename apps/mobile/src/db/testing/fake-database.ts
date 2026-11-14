@@ -308,6 +308,17 @@ export class FakeDatabase implements LocalDatabase {
     this.notify();
   }
 
+  /** Rows removed as the sync service removes them: no queue entry. */
+  removeServerRows(table: string, ids: string[]): void {
+    this.run("UPDATE ps_ctx SET suppress = 1", []);
+    try {
+      for (const id of ids) this.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
+    } finally {
+      this.run("UPDATE ps_ctx SET suppress = 0", []);
+    }
+    this.notify();
+  }
+
   rows(table: string): Row[] {
     return this.all(`SELECT * FROM ${table} ORDER BY rowid`, []);
   }
