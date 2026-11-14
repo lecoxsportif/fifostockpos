@@ -1,0 +1,78 @@
+/**
+ * The thin seam between the data layer and the SDK. Everything outside `schema.ts`
+ * and `powersync.ts` depends on these interfaces only, so Jest runs with a fake.
+ */
+export type Row = Record<string, unknown>;
+
+export interface LocalTransaction {
+  execute(sql: string, params?: unknown[]): Promise<void>;
+  getAll<T extends Row = Row>(sql: string, params?: unknown[]): Promise<T[]>;
+}
+
+export interface UploadEntry {
+  /** The id of the record. */
+  id: string;
+  op: "PUT" | "PATCH" | "DELETE";
+  table: string;
+  opData?: Record<string, unknown>;
+}
+
+/** All queued writes made in one local write transaction, oldest first. */
+export interface UploadTransaction {
+  crud: UploadEntry[];
+  complete(): Promise<void>;
+}
+
+export interface SyncStatusInfo {
+  connected: boolean;
+  lastSyncedAt: Date | null;
+}
+
+export interface Connector {
+  fetchCredentials(): Promise<{ endpoint: string; token: string } | null>;
+  uploadData(db: LocalDatabase): Promise<void>;
+}
+
+export interface WatchOptions {
+  signal?: AbortSignal;
+}
+
+export interface LocalDatabase {
+  execute(sql: string, params?: unknown[]): Promise<void>;
+  getAll<T extends Row = Row>(sql: string, params?: unknown[]): Promise<T[]>;
+  writeTransaction<T>(cb: (tx: LocalTransaction) => Promise<T>): Promise<T>;
+  /** Callback form only (no async iterators); calls back now and after each change. */
+  watch(
+    sql: string,
+    params: unknown[],
+    handler: { onResult: (rows: Row[]) => void; onError?: (e: Error) => void },
+    options?: WatchOptions,
+  ): void;
+  getNextCrudTransaction(): Promise<UploadTransaction | null>;
+  getUploadQueueStats(): Promise<{ count: number }>;
+  /** Calls back with the queued row count now and whenever the queue changes. */
+  watchPendingCount(cb: (count: number) => void, options?: WatchOptions): void;
+  status(): SyncStatusInfo;
+  /** Returns the function that removes the listener. */
+  onStatusChange(cb: (status: SyncStatusInfo) => void): () => void;
+  connect(connector: Connector): Promise<void>;
+  disconnectAndClear(): Promise<void>;
+}
+
+/** Supplied by #24 (real) or a test (fake). */
+export interface AuthSession {
+  userId: string;
+  getAccessToken(): Promise<string>;
+  refresh(): Promise<void>;
+}
+
+export interface HttpResponse {
+  status: number;
+  text(): Promise<string>;
+}
+export type FetchLike = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+) => Promise<HttpResponse>;
+
+export type NewId = () => string | Promise<string>;

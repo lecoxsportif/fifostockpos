@@ -1,0 +1,113 @@
+import { PowerSyncDatabase } from "@powersync/react-native";
+import { readConfig, type DbConfig } from "./config";
+import { createDataLayer, type DataLayer } from "./data-layer";
+import { schema } from "./schema";
+import type {
+  AuthSession,
+  Connector,
+  LocalDatabase,
+  Row,
+  SyncStatusInfo,
+  UploadEntry,
+} from "./types";
+
+const DB_FILENAME = "fifostockpos.db";
+
+function statusOf(db: PowerSyncDatabase): SyncStatusInfo {
+  const s = db.currentStatus;
+  return { connected: s.connected, lastSyncedAt: s.lastSyncedAt ?? null };
+}
+
+/** Wraps the SDK database in the thin `LocalDatabase` interface (callback APIs only). */
+export function toLocalDatabase(db: PowerSyncDatabase): LocalDatabase {
+  const local: LocalDatabase = {
+    async execute(sql, params) {
+      await db.execute(sql, params);
+    },
+    getAll: <T extends Row = Row>(sql: string, params?: unknown[]) =>
+      db.getAll<T>(sql, params),
+    writeTransaction: (cb) =>
+      db.writeTransaction(async (tx) =>
+        cb({
+          async execute(sql, params) {
+            await tx.execute(sql, params);
+          },
+          getAll: <T extends Row = Row>(sql: string, params?: unknown[]) =>
+            tx.getAll<T>(sql, params),
+        }),
+      ),
+    watch(sql, params, handler, options) {
+      db.watch(
+        sql,
+        params,
+        {
+          onResult: (result) => handler.onResult(result.rows?._array ?? []),
+          onError: handler.onError,
+        },
+        { signal: options?.signal },
+      );
+    },
+    async getNextCrudTransaction() {
+      const tx = await db.getNextCrudTransaction();
+      if (tx === null) return null;
+      const crud: UploadEntry[] = tx.crud.map((entry) => ({
+        id: entry.id,
+        // UpdateType is a string enum ("PUT" | "PATCH" | "DELETE").
+        op: String(entry.op) as UploadEntry["op"],
+        table: entry.table,
+        opData: entry.opData,
+      }));
+      return { crud, complete: () => tx.complete() };
+    },
+    async getUploadQueueStats() {
+      const stats = await db.getUploadQueueStats();
+      return { count: stats.count };
+    },
+    watchPendingCount(cb, options) {
+      const push = () => {
+        db.getUploadQueueStats().then(
+          (stats) => cb(stats.count),
+          () => undefined,
+        );
+      };
+      push();
+      db.onChange(
+        { onChange: push },
+        { tables: ["ps_crud"], signal: options?.signal },
+      );
+    },
+    status: () => statusOf(db),
+    onStatusChange(cb) {
+      return db.registerListener({ statusChanged: () => cb(statusOf(db)) });
+    },
+    async connect(connector: Connector) {
+      await db.connect({
+        fetchCredentials: () => connector.fetchCredentials(),
+        uploadData: () => connector.uploadData(local),
+      });
+    },
+    disconnectAndClear: () => db.disconnectAndClear(),
+  };
+  return local;
+}
+
+/**
+ * Creates the real PowerSync database (op-sqlite, the SDK default on React Native) and
+ * the data layer over it. Not covered by Jest (native SQLite); checked by `typecheck`
+ * and on a device in #130. Call `dataLayer.connect()` after sign-in.
+ */
+export function createPowerSyncDataLayer(
+  session: AuthSession,
+  config: DbConfig = readConfig(),
+): DataLayer {
+  const db = new PowerSyncDatabase({
+    schema,
+    database: { dbFilename: DB_FILENAME },
+  });
+  return createDataLayer({
+    db: toLocalDatabase(db),
+    session,
+    fetch: (url, init) => fetch(url, init),
+    ...config,
+  });
+}
