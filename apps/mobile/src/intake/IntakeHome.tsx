@@ -1,5 +1,5 @@
-import { router, useFocusEffect } from "expo-router";
-import { useCallback, useRef } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { useAuthState } from "../auth/provider";
 import { SignOutButton } from "../auth/SignOutButton";
@@ -36,6 +36,18 @@ export function IntakeHome() {
   const email = state.status === "signedIn" ? state.email : "";
   const { pending, failed } = usePendingSummary();
 
+  // "Purchase saved" arrives as a route param, is shown once, and goes when the
+  // buyer leaves this screen.
+  const { saved } = useLocalSearchParams<{ saved?: string }>();
+  const [showSaved, setShowSaved] = useState(false);
+  useEffect(() => {
+    if (saved === "1") {
+      setShowSaved(true);
+      router.setParams({ saved: undefined });
+    }
+  }, [saved]);
+  useFocusEffect(useCallback(() => () => setShowSaved(false), []));
+
   // One push per visit: a double tap must not stack the screen twice.
   const pushed = useRef(false);
   useFocusEffect(
@@ -64,6 +76,11 @@ export function IntakeHome() {
     <ScrollView contentContainerStyle={local.content}>
       <Heading>Intake home</Heading>
       <Text style={styles.sub}>{`Signed in as ${email}`}</Text>
+      {showSaved ? (
+        <Text accessibilityRole="alert" style={styles.notice}>
+          Purchase saved. It will go to the Admin for approval.
+        </Text>
+      ) : null}
       <Text style={styles.sub}>Choose how you are buying</Text>
       <OptionCard
         title="Melchior"

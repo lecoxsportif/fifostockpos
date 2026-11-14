@@ -261,3 +261,13 @@ Code: `apps/mobile/src/intake/` (`IntakeHome`, `usePendingSummary`, `Placeholder
 | `/intake/submissions` | `intake/submissions/index.tsx`                | #30                |
 
 Rule: #28, #29 and #30 replace `index.tsx`, keep the URL.
+
+### Mobile Melchior intake (#28)
+
+Code: `apps/mobile/src/intake/melchior/` (the route file is a thin wrapper), `src/money/ghs.ts` (`parseGhs`, `formatGhs`: string and BigInt maths, integer pesewas, reused by #29 and #32).
+
+- One route, `/intake/melchior`; scanner, start, search and form are local state. The scanner asks for `ean-13`, `ean-8`, `upc-a`, `upc-e`, `code-128`, so a UPC-A always arrives as 12 digits. The barcode is stored exactly as delivered.
+- Lookup is exact (`items.findByBarcode`, case-sensitive). UPC-A / EAN-13 equivalence is #135. An inactive item (its barcode is still unique, `items_barcode_key`) gets a message, no create and no submit; name search hides inactive items.
+- Barcode clash: a known barcode opens the known-item form; if the item syncs while the new-item form is open, Submit re-checks, saves nothing and switches to that item; if both buyers are offline the server answers 23505 and the item and its submission land in `failed_uploads` (#138 attaches it to the existing item).
+- Ids (`newId()` on the data layer) are made once when the form opens and reused for every press and retry. A new item and its submission are one local transaction (item first), so the home shows "2 waiting to upload".
+- No GPS (`gps_latitude` and `gps_longitude` null); `captured_at` is the device clock at save. Success goes to `/intake?saved=1`, which shows the confirmation once.

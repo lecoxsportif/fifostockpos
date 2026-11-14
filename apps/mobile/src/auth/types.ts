@@ -55,10 +55,14 @@ export interface KeyValueStore {
 /** A message means "blocked", null means "allowed". */
 export type SignOutBlocker = () => string | null | Promise<string | null>;
 
+/** What screens may use. Deliberately has no `items.priceState`. */
 export type DataLayerPort = Pick<
   DataLayer,
-  "connect" | "clearLocalData" | "watchPendingCount" | "failedUploads"
->;
+  "connect" | "clearLocalData" | "watchPendingCount" | "failedUploads" | "newId"
+> & {
+  items: Pick<DataLayer["items"], "findByBarcode" | "search">;
+  submissions: Pick<DataLayer["submissions"], "record">;
+};
 
 /** What is kept in secure storage under `fifostockpos.profile`. */
 export interface CachedProfile {

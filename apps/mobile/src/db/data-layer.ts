@@ -217,16 +217,31 @@ export function createDataLayer(options: DataLayerOptions) {
       return row ? mapItem(row) : null;
     },
     async findByBarcode(barcode: string): Promise<Item | null> {
-      const row = await getOne("SELECT * FROM items WHERE barcode = ?", [
-        barcode,
-      ]);
+      // Exact and case-sensitive on purpose: UPC-A / EAN-13 equivalence is #135.
+      const row = await getOne(
+        "SELECT * FROM items WHERE barcode = ? ORDER BY id LIMIT 1",
+        [barcode],
+      );
       return row ? mapItem(row) : null;
     },
-    async search(text: string): Promise<Item[]> {
-      const rows = await db.getAll(
-        "SELECT * FROM items WHERE name LIKE ? ORDER BY name",
-        [`%${text}%`],
-      );
+    /**
+     * Substring match on the name. `%`, `_` and `\` in `text` match literally.
+     * SQLite LIKE ignores case for A to Z only.
+     */
+    async search(
+      text: string,
+      options: { activeOnly?: boolean; limit?: number } = {},
+    ): Promise<Item[]> {
+      const escaped = text.replace(/[\\%_]/g, (c) => `\\${c}`);
+      const params: unknown[] = [`%${escaped}%`];
+      let sql = "SELECT * FROM items WHERE name LIKE ? ESCAPE '\\'";
+      if (options.activeOnly) sql += " AND active = 1";
+      sql += " ORDER BY name COLLATE NOCASE, id";
+      if (options.limit !== undefined) {
+        sql += " LIMIT ?";
+        params.push(options.limit);
+      }
+      const rows = await db.getAll(sql, params);
       return rows.map(mapItem);
     },
     async priceState(itemId: string): Promise<PriceState | null> {
@@ -583,6 +598,11 @@ export function createDataLayer(options: DataLayerOptions) {
     submissions,
     failedUploads,
     onUploadFailed: connector.onUploadFailed,
+
+    /** A new UUID (SQLite `uuid()` unless `newId` was injected). */
+    async newId(): Promise<string> {
+      return newId();
+    },
 
     /** Queued rows (a sale with 2 lines counts 3). */
     pendingCount,

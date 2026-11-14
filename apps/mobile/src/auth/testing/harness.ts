@@ -184,7 +184,12 @@ export interface Env {
 }
 
 export function makeEnv(
-  opts: { store?: FakeStore; client?: FakeClient } = {},
+  opts: {
+    store?: FakeStore;
+    client?: FakeClient;
+    /** A real data layer (for example over FakeDatabase) instead of the mock. */
+    dataLayer?: DataLayerPort;
+  } = {},
 ): Env {
   const clock = { ms: T0 };
   const store = opts.store ?? new FakeStore();
@@ -212,7 +217,7 @@ export function makeEnv(
     store,
     createDataLayer: (session) => {
       layerCreated(session);
-      return layer as unknown as DataLayerPort;
+      return opts.dataLayer ?? (layer as unknown as DataLayerPort);
     },
     now: () => clock.ms,
   });

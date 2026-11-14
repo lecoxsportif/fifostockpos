@@ -1,5 +1,3 @@
-import { PlaceholderScreen } from "../../../../../src/intake/PlaceholderScreen";
+import { MelchiorScreen } from "../../../../../src/intake/melchior/MelchiorScreen";
 
-export default function Screen() {
-  return <PlaceholderScreen title="Melchior" />;
-}
+export default MelchiorScreen;

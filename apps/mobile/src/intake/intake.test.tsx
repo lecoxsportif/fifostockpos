@@ -13,7 +13,29 @@ import {
   type Account,
   type Env,
 } from "../auth/testing/harness";
+import {
+  resetCameraMock,
+  setPermission,
+} from "../components/BarcodeScanner/testing/camera-mock";
 import { setAuthServiceForTests } from "../runtime";
+
+// #28: /intake/melchior is the scanner now, so it needs the camera mock.
+jest.mock(
+  "expo-camera",
+  () =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("../components/BarcodeScanner/testing/camera-mock").expoCameraMock,
+);
+beforeEach(() => {
+  resetCameraMock();
+  setPermission("granted");
+});
+
+/** Waits for the screen of a route: the Melchior scanner, or a placeholder. */
+const arrived = (path: string) =>
+  path === "/intake/melchior"
+    ? screen.findByTestId("camera-preview")
+    : screen.findByText("This screen is not built yet.");
 
 async function mount(env: Env, url = "/intake") {
   setAuthServiceForTests(env.service);
@@ -127,9 +149,10 @@ describe("B. navigation", () => {
     await mountBuyer();
     await screen.findByText("Intake home");
     await press(name);
-    expect(
-      await screen.findByText("This screen is not built yet."),
-    ).toBeTruthy();
+    expect(await arrived(path)).toBeTruthy();
+    if (path === "/intake/melchior") {
+      await press("Close scanner");
+    }
     expect(screen.getByRole("header", { name })).toBeTruthy();
     expect(screen).toHavePathname(path);
     await press("Back");
@@ -143,7 +166,7 @@ describe("B. navigation", () => {
       await mountBuyer();
       await screen.findByText("Intake home");
       await testRouter.push(path);
-      await screen.findByText("This screen is not built yet.");
+      await arrived(path);
       await testRouter.back();
       expect(await screen.findByText("Intake home")).toBeTruthy();
       expect(screen).toHavePathname("/intake");
@@ -151,7 +174,7 @@ describe("B. navigation", () => {
   );
 
   it("B: a cold start on a placeholder, Back lands on /intake", async () => {
-    await mountBuyer(undefined, "/intake/melchior");
+    await mountBuyer(undefined, "/intake/makola");
     await screen.findByText("This screen is not built yet.");
     await press("Back");
     expect(await screen.findByText("Intake home")).toBeTruthy();
@@ -164,7 +187,7 @@ describe("B. navigation", () => {
     const b = screen.getByRole("button", { name: "Melchior" });
     await fireEvent.press(b);
     await fireEvent.press(b);
-    await screen.findByText("This screen is not built yet.");
+    await arrived("/intake/melchior");
     await testRouter.back();
     expect(await screen.findByText("Intake home")).toBeTruthy();
     expect(screen).toHavePathname("/intake");
@@ -176,7 +199,7 @@ describe("B. navigation", () => {
     await screen.findByText("Intake home");
     await emit(h.pending, 2);
     await press("Melchior");
-    await screen.findByText("This screen is not built yet.");
+    await arrived("/intake/melchior");
     await emit(h.pending, 5);
     await testRouter.back();
     await screen.findByText("Intake home");
@@ -211,9 +234,7 @@ describe("C. role guard", () => {
     ),
   )("C: buyer %s opening %s stays", async (_e, route, a) => {
     await mountAs(a, undefined, route);
-    expect(
-      await screen.findByText("This screen is not built yet."),
-    ).toBeTruthy();
+    expect(await arrived(route)).toBeTruthy();
     expect(screen).toHavePathname(route);
   });
 
@@ -390,7 +411,7 @@ describe("F. offline", () => {
       ["My submissions", "/intake/submissions"],
     ]) {
       await press(name);
-      await screen.findByText("This screen is not built yet.");
+      await arrived(path);
       expect(screen).toHavePathname(path);
       await testRouter.back();
       await screen.findByText("Intake home");
