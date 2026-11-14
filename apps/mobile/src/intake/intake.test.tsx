@@ -52,7 +52,9 @@ beforeEach(() => {
 const arrived = (path: string) =>
   path === "/intake/melchior" || path === "/intake/makola"
     ? screen.findByTestId("camera-preview")
-    : screen.findByText("This screen is not built yet.");
+    : path === "/intake/submissions"
+      ? screen.findByText("No submissions yet.")
+      : screen.findByText("This screen is not built yet.");
 
 async function mount(env: Env, url = "/intake") {
   setAuthServiceForTests(env.service);
@@ -200,9 +202,9 @@ describe("B. navigation", () => {
     expect(screen).toHavePathname("/intake");
   });
 
-  it("B: a cold start on a placeholder, Back lands on /intake", async () => {
+  it("B: a cold start on My submissions, Back lands on /intake", async () => {
     await mountBuyer(undefined, "/intake/submissions");
-    await screen.findByText("This screen is not built yet.");
+    await screen.findByText("No submissions yet.");
     await press("Back");
     expect(await screen.findByText("Intake home")).toBeTruthy();
     expect(screen).toHavePathname("/intake");

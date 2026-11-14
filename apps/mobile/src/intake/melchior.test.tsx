@@ -772,7 +772,7 @@ describe("E. saving", () => {
     expect(screen.queryByText("Submit for approval")).toBeNull();
     expect(screen).toHavePathname("/intake");
     await press("My submissions");
-    await screen.findByText("This screen is not built yet.");
+    await screen.findByRole("header", { name: "My submissions" });
     await testRouter.back();
     await screen.findByText("Intake home");
     expect(
@@ -1135,7 +1135,7 @@ describe("E. Intake home confirmation", () => {
       ),
     ).toBeTruthy();
     await press("My submissions");
-    await screen.findByText("This screen is not built yet.");
+    await screen.findByRole("header", { name: "My submissions" });
     await testRouter.back();
     await screen.findByText("Intake home");
     expect(

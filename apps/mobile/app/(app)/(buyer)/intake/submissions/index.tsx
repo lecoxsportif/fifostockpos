@@ -1,5 +1,3 @@
-import { PlaceholderScreen } from "../../../../../src/intake/PlaceholderScreen";
+import { SubmissionsScreen } from "../../../../../src/intake/submissions/SubmissionsScreen";
 
-export default function Screen() {
-  return <PlaceholderScreen title="My submissions" />;
-}
+export default SubmissionsScreen;

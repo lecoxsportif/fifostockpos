@@ -103,9 +103,15 @@ export function IntakeHome() {
         </Text>
       ) : null}
       {failed !== null && failed > 0 ? (
-        <Text style={styles.sub}>
-          {`${failed} failed to upload. See My submissions.`}
-        </Text>
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => open("/intake/submissions")}
+          style={local.link}
+        >
+          <Text style={styles.sub}>
+            {`${failed} failed to upload. See My submissions.`}
+          </Text>
+        </Pressable>
       ) : null}
       <SignOutButton />
     </ScrollView>
@@ -123,6 +129,7 @@ const local = StyleSheet.create({
     justifyContent: "center",
     gap: 4,
   },
+  link: { minHeight: MIN_TOUCH, justifyContent: "center" },
   cardTitle: { fontSize: 20, fontWeight: "700", color: "#222" },
   cardText: { fontSize: 16, color: "#222" },
 });

@@ -61,7 +61,11 @@ export type DataLayerPort = Pick<
   "connect" | "clearLocalData" | "watchPendingCount" | "failedUploads" | "newId"
 > & {
   items: Pick<DataLayer["items"], "findByBarcode" | "search" | "get">;
-  submissions: Pick<DataLayer["submissions"], "record" | "recordMakola">;
+  submissions: Pick<
+    DataLayer["submissions"],
+    "record" | "recordMakola" | "watchMine" | "retryFailedPhoto"
+  >;
+  photoUploads: Pick<DataLayer["photoUploads"], "watch">;
 };
 
 /** What is kept in secure storage under `fifostockpos.profile`. */

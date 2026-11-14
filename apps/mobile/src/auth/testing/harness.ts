@@ -178,6 +178,8 @@ export interface Env {
     clearLocalData: jest.Mock;
     watchPendingCount: jest.Mock;
     failedUploads: { watch: jest.Mock };
+    submissions: { watchMine: jest.Mock; retryFailedPhoto: jest.Mock };
+    photoUploads: { watch: jest.Mock };
   };
   layerCreated: jest.Mock;
   service: AuthService;
@@ -205,6 +207,19 @@ export function makeEnv(
       return jest.fn();
     }),
     failedUploads: {
+      watch: jest.fn((cb: (rows: unknown[]) => void) => {
+        cb([]);
+        return jest.fn();
+      }),
+    },
+    submissions: {
+      watchMine: jest.fn((cb: (rows: unknown[]) => void) => {
+        cb([]);
+        return jest.fn();
+      }),
+      retryFailedPhoto: jest.fn(async () => ""),
+    },
+    photoUploads: {
       watch: jest.fn((cb: (rows: unknown[]) => void) => {
         cb([]);
         return jest.fn();
