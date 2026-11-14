@@ -1,16 +1,29 @@
-import type { PaymentMethod } from "@fifostockpos/shared";
+import { makolaUnitCost, type PaymentMethod } from "@fifostockpos/shared";
 import {
   createConnector,
   type FailedUploadRow,
   type UploadConnector,
 } from "./connector";
-import { PendingUploadsError, ValidationError } from "./errors";
+import {
+  PendingUploadsError,
+  PhotoFileMissingError,
+  ValidationError,
+  type ValidationIssue,
+} from "./errors";
 import { ensureOwner } from "./ownership";
+import {
+  createPhotoRunner,
+  type PhotoRunner,
+  type PhotoUploadRow,
+  type PhotoUploadStatus,
+} from "./photos/runner";
 import type {
   AuthSession,
   FetchLike,
   LocalDatabase,
+  LocalTransaction,
   NewId,
+  PhotoFiles,
   Row,
   SyncStatusInfo,
 } from "./types";
@@ -36,6 +49,24 @@ export interface DataLayerOptions {
   /** Defaults to SQLite's own `uuid()` (UUID v4), never crypto.randomUUID. */
   newId?: NewId;
   now?: () => string;
+  /**
+   * File access for the Makola photo queue. Without it `recordMakola` throws and no
+   * upload runner exists.
+   */
+  photoFiles?: PhotoFiles;
+}
+
+export interface MakolaInput {
+  id?: string;
+  itemId: string;
+  quantity: number;
+  totalPaid: number;
+  photo: {
+    /** The `file://` URI from LiveCamera. */
+    path: string;
+    capturedAt: string;
+    gps: { latitude: number; longitude: number } | null;
+  };
 }
 
 // ---- Row mapping: numbers always pass through Number() ---------------------
@@ -163,6 +194,15 @@ const mapFailed = (r: Row): FailedUploadRow => ({
   failedAt: String(r.failed_at),
 });
 
+const mapPhoto = (r: Row): PhotoUploadRow => ({
+  id: String(r.id),
+  status: String(r.status) as PhotoUploadStatus,
+  attempts: num(r.attempts),
+  errorCode: strOrNull(r.error_code),
+  errorMessage: strOrNull(r.error_message),
+  createdAt: String(r.created_at),
+});
+
 function watchRows<T>(
   db: LocalDatabase,
   sql: string,
@@ -182,6 +222,45 @@ function watchRows<T>(
     { signal: controller.signal },
   );
   return () => controller.abort();
+}
+
+type ValidSubmissionRow = ReturnType<typeof validateSubmission>;
+
+async function insertSubmission(
+  tx: LocalTransaction,
+  submission: ValidSubmissionRow,
+  buyerId: string,
+  createdAt: string,
+): Promise<void> {
+  await tx.execute(
+    `INSERT INTO purchase_submissions (id, mode, item_id, quantity, unit_cost, total_paid, photo_path, buyer_id, captured_at, gps_latitude, gps_longitude, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    [
+      submission.id,
+      submission.mode,
+      submission.itemId,
+      submission.quantity,
+      submission.unitCost,
+      submission.totalPaid,
+      submission.photoPath,
+      buyerId,
+      submission.capturedAt,
+      submission.gpsLatitude,
+      submission.gpsLongitude,
+      createdAt,
+    ],
+  );
+}
+
+async function insertPhotoUpload(
+  tx: LocalTransaction,
+  row: { id: string; localPath: string; storagePath: string; now: string },
+): Promise<void> {
+  await tx.execute(
+    `INSERT INTO photo_uploads (id, local_path, storage_path, status, attempts, error_code, error_message, created_at, updated_at)
+     VALUES (?, ?, ?, 'pending', 0, NULL, NULL, ?, ?)`,
+    [row.id, row.localPath, row.storagePath, row.now, row.now],
+  );
 }
 
 export function createDataLayer(options: DataLayerOptions) {
@@ -204,6 +283,20 @@ export function createDataLayer(options: DataLayerOptions) {
     newId,
     now,
   });
+
+  const photoFiles = options.photoFiles;
+  const runner: PhotoRunner | null =
+    photoFiles === undefined
+      ? null
+      : createPhotoRunner({
+          db,
+          session,
+          fetch: options.fetch,
+          files: photoFiles,
+          supabaseUrl: options.supabaseUrl,
+          supabaseAnonKey: options.supabaseAnonKey,
+          now,
+        });
 
   /** Called after validation, so a refused write touches nothing. */
   const guardOwner = () => ensureOwner(db, session.userId);
@@ -527,27 +620,167 @@ export function createDataLayer(options: DataLayerOptions) {
             [newItem.id, newItem.name, newItem.barcode, newItem.unit],
           );
         }
-        await tx.execute(
-          `INSERT INTO purchase_submissions (id, mode, item_id, quantity, unit_cost, total_paid, photo_path, buyer_id, captured_at, gps_latitude, gps_longitude, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-          [
-            submission.id,
-            submission.mode,
-            submission.itemId,
-            submission.quantity,
-            submission.unitCost,
-            submission.totalPaid,
-            submission.photoPath,
-            session.userId,
-            submission.capturedAt,
-            submission.gpsLatitude,
-            submission.gpsLongitude,
-            capturedAt,
-          ],
-        );
+        await insertSubmission(tx, submission, session.userId, capturedAt);
       });
       return submission.id;
     },
+    /**
+     * A Makola submission and its photo queue row in ONE local transaction. The
+     * submission is held back from upload until its photo is on the server (the gate in
+     * the connector). Returns the submission id and nudges the upload runner.
+     */
+    async recordMakola(input: MakolaInput): Promise<string> {
+      if (photoFiles === undefined) {
+        throw new Error("recordMakola needs DataLayerOptions.photoFiles");
+      }
+      const id = input.id ?? (await newId());
+      const storagePath = `${session.userId}/${id}.jpg`;
+      const photo = input.photo as MakolaInput["photo"] | null | undefined;
+      const issues: ValidationIssue[] = [];
+      if (photo === null || photo === undefined) {
+        issues.push({ path: ["photo"], message: "required for makola" });
+      } else if (
+        typeof photo.path !== "string" ||
+        photo.path.trim() === "" ||
+        !photo.path.startsWith("file://")
+      ) {
+        issues.push({
+          path: ["photo", "path"],
+          message: "must be a file:// URI",
+        });
+      }
+      const gps = photo?.gps ?? null;
+      const safeQuantity =
+        Number.isSafeInteger(input.quantity) && input.quantity > 0;
+      const safeTotal =
+        Number.isSafeInteger(input.totalPaid) && input.totalPaid >= 0;
+      // Not computed for a value validateSubmission refuses anyway (BigInt would throw).
+      const unitCost =
+        safeQuantity && safeTotal
+          ? makolaUnitCost(input.totalPaid, input.quantity)
+          : 0;
+      let submission: ValidSubmissionRow | null = null;
+      try {
+        submission = validateSubmission({
+          id,
+          mode: "makola",
+          itemId: input.itemId,
+          quantity: input.quantity,
+          unitCost,
+          totalPaid: input.totalPaid,
+          photoPath: storagePath,
+          capturedAt: photo?.capturedAt as string,
+          gpsLatitude: gps === null ? null : gps.latitude,
+          gpsLongitude: gps === null ? null : gps.longitude,
+        });
+      } catch (error) {
+        if (!(error instanceof ValidationError)) throw error;
+        issues.push(...error.issues);
+      }
+      if (issues.length > 0 || submission === null || photo == null) {
+        throw new ValidationError(issues);
+      }
+      const refuseUsedFile = async (
+        read: LocalTransaction["getAll"],
+      ): Promise<void> => {
+        const used = await read(
+          "SELECT id FROM photo_uploads WHERE local_path = ?",
+          [photo.path],
+        );
+        if (used.length > 0) {
+          throw new ValidationError([
+            {
+              path: ["photo", "path"],
+              message: "this photo file already belongs to another submission",
+            },
+          ]);
+        }
+      };
+      // Checked before anything is written (guardOwner may store the owner), and again
+      // inside the transaction against a concurrent call.
+      await refuseUsedFile((sql, params) => db.getAll(sql, params));
+      await guardOwner();
+      const createdAt = now();
+      const valid = submission;
+      await db.writeTransaction(async (tx) => {
+        await refuseUsedFile((sql, params) => tx.getAll(sql, params));
+        await insertSubmission(tx, valid, session.userId, createdAt);
+        await insertPhotoUpload(tx, {
+          id: valid.id,
+          localPath: photo.path,
+          storagePath,
+          now: createdAt,
+        });
+      });
+      runner?.nudge();
+      return valid.id;
+    },
+
+    /**
+     * Retries a submission whose photo failed: a NEW submission (fresh id and storage
+     * path) from the stored payload and the same local file. Returns the new id.
+     */
+    async retryFailedPhoto(failedUploadId: string): Promise<string> {
+      if (photoFiles === undefined) {
+        throw new Error("retryFailedPhoto needs DataLayerOptions.photoFiles");
+      }
+      const files = photoFiles;
+      const newSubmissionId = await newId();
+      await guardOwner();
+      const createdAt = now();
+      const storagePath = `${session.userId}/${newSubmissionId}.jpg`;
+      await db.writeTransaction(async (tx) => {
+        const failed = (
+          await tx.getAll("SELECT * FROM failed_uploads WHERE id = ?", [
+            failedUploadId,
+          ])
+        )[0];
+        if (failed === undefined || failed.reason !== "photo_failed") {
+          throw new ValidationError([
+            {
+              path: ["failedUploadId"],
+              message: "not a failed photo upload on this phone",
+            },
+          ]);
+        }
+        const old = (
+          await tx.getAll("SELECT * FROM photo_uploads WHERE id = ?", [
+            failed.record_id,
+          ])
+        )[0];
+        if (old === undefined || !files.exists(String(old.local_path))) {
+          throw new PhotoFileMissingError();
+        }
+        const localPath = String(old.local_path);
+        const payload = JSON.parse(String(failed.payload)) as Row;
+        const submission = validateSubmission({
+          id: newSubmissionId,
+          mode: "makola",
+          itemId: String(payload.item_id),
+          quantity: num(payload.quantity),
+          unitCost: num(payload.unit_cost),
+          totalPaid: numOrNull(payload.total_paid),
+          photoPath: storagePath,
+          capturedAt: String(payload.captured_at),
+          gpsLatitude: numOrNull(payload.gps_latitude),
+          gpsLongitude: numOrNull(payload.gps_longitude),
+        });
+        await tx.execute("DELETE FROM photo_uploads WHERE id = ?", [old.id]);
+        await tx.execute("DELETE FROM failed_uploads WHERE id = ?", [
+          failedUploadId,
+        ]);
+        await insertSubmission(tx, submission, session.userId, createdAt);
+        await insertPhotoUpload(tx, {
+          id: submission.id,
+          localPath,
+          storagePath,
+          now: createdAt,
+        });
+      });
+      runner?.nudge();
+      return newSubmissionId;
+    },
+
     async get(id: string): Promise<Submission | null> {
       const row = await getOne(
         "SELECT * FROM purchase_submissions WHERE id = ?",
@@ -579,9 +812,42 @@ export function createDataLayer(options: DataLayerOptions) {
         cb,
       );
     },
-    /** Deletes one row once the user has seen it. */
+    /**
+     * Deletes one row once the user has seen it. A `photo_failed` row also deletes the
+     * photo file and its queue row.
+     */
     async dismiss(id: string): Promise<void> {
-      await db.execute("DELETE FROM failed_uploads WHERE id = ?", [id]);
+      const row = await getOne("SELECT * FROM failed_uploads WHERE id = ?", [
+        id,
+      ]);
+      if (row === null || row.reason !== "photo_failed") {
+        await db.execute("DELETE FROM failed_uploads WHERE id = ?", [id]);
+        return;
+      }
+      const photoRow = await getOne(
+        "SELECT local_path FROM photo_uploads WHERE id = ?",
+        [row.record_id],
+      );
+      await db.writeTransaction(async (tx) => {
+        await tx.execute("DELETE FROM photo_uploads WHERE id = ?", [
+          row.record_id,
+        ]);
+        await tx.execute("DELETE FROM failed_uploads WHERE id = ?", [id]);
+      });
+      if (photoRow !== null) photoFiles?.delete(String(photoRow.local_path));
+    },
+  };
+
+  const photoUploads = {
+    /** Rows of the photo queue, oldest first; calls back now and after each change. */
+    watch(cb: (rows: PhotoUploadRow[]) => void): () => void {
+      return watchRows(
+        db,
+        "SELECT * FROM photo_uploads ORDER BY created_at, id",
+        [],
+        mapPhoto,
+        cb,
+      );
     },
   };
 
@@ -597,6 +863,7 @@ export function createDataLayer(options: DataLayerOptions) {
     refunds,
     submissions,
     failedUploads,
+    photoUploads,
     onUploadFailed: connector.onUploadFailed,
 
     /** A new UUID (SQLite `uuid()` unless `newId` was injected). */
@@ -629,6 +896,7 @@ export function createDataLayer(options: DataLayerOptions) {
     async connect(): Promise<void> {
       await guardOwner();
       await db.connect(connector);
+      await runner?.start();
     },
 
     /**
@@ -640,11 +908,25 @@ export function createDataLayer(options: DataLayerOptions) {
         const pending = await pendingCount();
         if (pending > 0) throw new PendingUploadsError(pending);
       }
+      // The runner stops first (it waits for a request in flight and discards its
+      // outcome), then the file names are read, then the data goes, then the files.
+      await runner?.stop();
+      const localPaths = (
+        await db.getAll("SELECT local_path FROM photo_uploads")
+      ).map((r) => String(r.local_path));
       await db.disconnectAndClear();
       await db.writeTransaction(async (tx) => {
+        await tx.execute("DELETE FROM photo_uploads");
         await tx.execute("DELETE FROM failed_uploads");
         await tx.execute("DELETE FROM local_meta");
       });
+      for (const path of localPaths) {
+        try {
+          photoFiles?.delete(path);
+        } catch {
+          // best effort
+        }
+      }
     },
   };
 }

@@ -4,10 +4,17 @@ export type { FailedUploadRow } from "./connector";
 export {
   DifferentUserError,
   PendingUploadsError,
+  PhotoFileMissingError,
   TransientUploadError,
   ValidationError,
 } from "./errors";
 export { readConfig, type DbConfig } from "./config";
-export type { AuthSession, LocalDatabase, SyncStatusInfo } from "./types";
+export type {
+  AuthSession,
+  LocalDatabase,
+  PhotoFiles,
+  SyncStatusInfo,
+} from "./types";
+export type { PhotoUploadRow, PhotoUploadStatus } from "./photos/runner";
 export { SCHEMA_DEF } from "./schema-def";
 // createPowerSyncDataLayer lives in ./powersync (it loads the native SDK).

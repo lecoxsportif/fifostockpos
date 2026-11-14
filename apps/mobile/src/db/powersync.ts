@@ -1,6 +1,7 @@
 import { PowerSyncDatabase } from "@powersync/react-native";
 import { readConfig, type DbConfig } from "./config";
 import { createDataLayer, type DataLayer } from "./data-layer";
+import { createPhotoFiles } from "./photos/files";
 import { schema } from "./schema";
 import type {
   AuthSession,
@@ -107,7 +108,10 @@ export function createPowerSyncDataLayer(
   return createDataLayer({
     db: toLocalDatabase(db),
     session,
-    fetch: (url, init) => fetch(url, init),
+    // React Native's BodyInit type omits typed arrays, but its fetch accepts them; the
+    // Storage upload sends a Uint8Array (device check, #141).
+    fetch: (url, init) => fetch(url, { ...init, body: init.body as BodyInit }),
+    photoFiles: createPhotoFiles(),
     ...config,
   });
 }

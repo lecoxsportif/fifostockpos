@@ -97,6 +97,19 @@ export const SCHEMA_DEF = {
       failed_at: "text",
     },
   },
+  photo_uploads: {
+    localOnly: true,
+    columns: {
+      local_path: "text",
+      storage_path: "text",
+      status: "text",
+      attempts: "integer",
+      error_code: "text",
+      error_message: "text",
+      created_at: "text",
+      updated_at: "text",
+    },
+  },
   local_meta: {
     localOnly: true,
     columns: { value: "text" },

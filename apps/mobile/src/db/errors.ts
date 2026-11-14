@@ -40,3 +40,11 @@ export class TransientUploadError extends Error {
     this.name = "TransientUploadError";
   }
 }
+
+/** The local photo file of a failed Makola submission is gone, so it cannot be retried. */
+export class PhotoFileMissingError extends Error {
+  constructor() {
+    super("The photo file is no longer on this phone");
+    this.name = "PhotoFileMissingError";
+  }
+}

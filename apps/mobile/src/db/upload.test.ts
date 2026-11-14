@@ -6,6 +6,7 @@ import {
   USER_B,
   makeHarness,
   seedItems,
+  seedPhotoUpload,
   settle,
 } from "./testing/harness";
 
@@ -151,7 +152,7 @@ describe("upload order and success [C]", () => {
       gpsLatitude: 5.6,
       gpsLongitude: -0.19,
     });
-    await h.layer.submissions.record({
+    const makolaId = await h.layer.submissions.record({
       mode: "makola",
       itemId: randomUUID(),
       quantity: 3,
@@ -159,6 +160,8 @@ describe("upload order and success [C]", () => {
       unitCost: 333,
       photoPath: `${USER_B}/abc.jpg`,
     });
+    // The gate lets a Makola submission through only once its photo is uploaded.
+    seedPhotoUpload(h.db, { id: makolaId, storagePath: `${USER_B}/abc.jpg` });
     await upload(h);
     const [melchior, makola] = h.server.requests;
     expect(melchior!.url).toBe(

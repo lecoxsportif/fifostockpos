@@ -72,7 +72,26 @@ export interface HttpResponse {
 }
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string },
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string | Uint8Array;
+    signal?: AbortSignal;
+  },
 ) => Promise<HttpResponse>;
+
+/**
+ * The file access of the photo upload queue. The real one (`photos/files.ts`) wraps
+ * `expo-file-system`; Jest passes an in-memory fake.
+ */
+export interface PhotoFiles {
+  /** False when the file is gone or the check fails. */
+  exists(uri: string): boolean;
+  read(uri: string): Promise<Uint8Array>;
+  /** Size in bytes (0 when unknown). */
+  size(uri: string): number;
+  /** Never throws. */
+  delete(uri: string): void;
+}
 
 export type NewId = () => string | Promise<string>;

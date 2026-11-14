@@ -82,7 +82,11 @@ describe("schema-def against powersync/sync-config.yaml [A3]", () => {
       .filter(([, def]) => "localOnly" in def)
       .map(([name]) => name)
       .sort();
-    expect(localOnly).toEqual(["failed_uploads", "local_meta"]);
+    expect(localOnly).toEqual([
+      "failed_uploads",
+      "local_meta",
+      "photo_uploads",
+    ]);
   });
 
   it("indexes items.barcode, items.name and sale_lines.sale_id", () => {
@@ -166,6 +170,22 @@ describe("SDK imports [A5]", () => {
       .filter((f) => /\.test\.ts$/.test(f))
       .filter((f) => anySdkImport.test(readFileSync(f, "utf8")));
     expect(offenders).toEqual([]);
+  });
+
+  it("only photos/files.ts imports expo-file-system at runtime, and no connectivity package is imported", () => {
+    const runtimeImport = (name: string) =>
+      new RegExp(
+        String.raw`^\s*(?:import\s+(?!type\b)[^;]*?from\s+|(?:await\s+)?import\(\s*|(?:const|let|var)\s+[^=]*=\s*require\(\s*)["']${name}`,
+        "m",
+      );
+    const offenders = (name: string) =>
+      files
+        .filter((f) => runtimeImport(name).test(readFileSync(f, "utf8")))
+        .map((f) => f.slice(dir.length + 1).replace(/\\/g, "/"))
+        .sort();
+    expect(offenders("expo-file-system")).toEqual(["photos/files.ts"]);
+    expect(offenders("@react-native-community/netinfo")).toEqual([]);
+    expect(offenders("expo-network")).toEqual([]);
   });
 
   it("powersync.ts uses the SDK database with the op-sqlite default factory and connects it", () => {

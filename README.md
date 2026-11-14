@@ -262,6 +262,18 @@ Code: `apps/mobile/src/intake/` (`IntakeHome`, `usePendingSummary`, `Placeholder
 
 Rule: #28, #29 and #30 replace `index.tsx`, keep the URL.
 
+### Mobile photo upload (this task)
+
+Code: `apps/mobile/src/db/photos/` (`runner.ts`, `classify.ts`, `files.ts`), the gate in `connector.ts`, `submissions.recordMakola` and `retryFailedPhoto` in `data-layer.ts`. Data layer only, no screens (#29 and #30 build on it).
+
+- Order: `recordMakola` writes the submission and a local-only `photo_uploads` row in ONE transaction (`photo_path` is `<user id>/<submission id>.jpg`, `captured_at` is the photo time). The submission is queued at once, but the connector's gate refuses to send its PUT until the photo is `uploaded`: `pending` or `uploading` throws a transient error (the SDK retries about every 5 s and later submissions wait); `failed`, no row or a different path moves the submission to `failed_uploads` with reason `photo_failed` (`photo_missing` when there is no row). The server never gets a Makola submission whose photo never arrived, and no server change is needed.
+- Runner: started by `connect()`, stopped by `clearLocalData`, independent of the PowerSync queue. It uploads `pending` rows oldest first, one at a time, with a plain `fetch` `POST /storage/v1/object/purchase-photos/<path>` (headers `apikey`, `Authorization`, `Content-Type: image/jpeg`; never `x-upsert`) and a 120 s abort. Passes start at `connect()`, after `recordMakola` and `retryFailedPhoto`, when the PowerSync status goes to connected, and on a retry timer (5, 15, 30, 60, then 300 s; no attempt cap). No connectivity package is used: it tries and classifies the answer.
+- Outcomes (Storage sends errors as HTTP 400 with the code in the body): 200 or 409 is `uploaded` (file deleted); auth errors (401, `InvalidJWT`, `Invalid Compact JWS`) refresh once and resend, never `failed`; network errors, 408, 429, 5xx and non-JSON answers (a captive portal) are transient; 403, 413, 415, 404 and other 4xx are permanent (`failed`, file kept); a missing, empty or over 5 MiB file is `failed` without a request.
+- `photo_uploads.status` is written only by the runner (`pending`, `uploading`, `uploaded`, `failed`). At start rows left in `uploading` go back to `pending`, and `uploaded` rows older than 30 days are purged only when the upload queue is empty.
+- `retryFailedPhoto(failedUploadId)` makes a NEW submission (new id and path) from the stored payload and the same file, in one transaction (a double tap makes one). `failedUploads.dismiss` on a `photo_failed` row also deletes the file and its row. `photoUploads.watch(cb)` gives `{ id, status, attempts, errorCode, errorMessage, createdAt }`.
+- Sign-out: a Makola still waiting for its photo is a queued row, so `clearLocalData` refuses (`PendingUploadsError`); when it clears it stops the runner, reads the file names, clears the database, empties `photo_uploads`, `failed_uploads` and `local_meta`, then deletes the files.
+- For the sync indicator (#35): a waiting photo is already counted by `watchPendingCount` (the gated submission is a queued row), so no second count exists.
+
 ### Mobile Melchior intake (#28)
 
 Code: `apps/mobile/src/intake/melchior/` (the route file is a thin wrapper), `src/money/ghs.ts` (`parseGhs`, `formatGhs`: string and BigInt maths, integer pesewas, reused by #29 and #32).

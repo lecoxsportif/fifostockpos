@@ -25,7 +25,7 @@ export interface FailedUploadRow {
   errorCode: string | null;
   errorMessage: string | null;
   httpStatus: number | null;
-  reason: "rejected" | "skipped" | "not_allowed";
+  reason: "rejected" | "skipped" | "not_allowed" | "photo_failed";
   failedAt: string;
 }
 
@@ -100,7 +100,7 @@ type Outcome =
   | { type: "ok" }
   | {
       type: "permanent";
-      reason: "rejected" | "not_allowed";
+      reason: "rejected" | "not_allowed" | "photo_failed";
       code: string | null;
       message: string;
       status: number | null;
@@ -253,6 +253,54 @@ export function createConnector(options: ConnectorOptions): UploadConnector {
     }
   }
 
+  /**
+   * The Makola gate: a `PUT` on purchase_submissions with a `photo_path` goes out only
+   * once its photo is on the server. Returns null to send, throws to wait, or returns a
+   * permanent outcome to move the entry aside.
+   */
+  async function gate(
+    database: LocalDatabase,
+    entry: UploadEntry,
+  ): Promise<Outcome | null> {
+    if (entry.op !== "PUT" || entry.table !== "purchase_submissions") {
+      return null;
+    }
+    const photoPath = entry.opData?.photo_path;
+    if (photoPath === null || photoPath === undefined) return null;
+    const rows = await database.getAll(
+      "SELECT status, storage_path, error_code, error_message FROM photo_uploads WHERE id = ?",
+      [entry.id],
+    );
+    const photo = rows[0];
+    if (photo === undefined || photo.storage_path !== photoPath) {
+      return {
+        type: "permanent",
+        reason: "photo_failed",
+        code: "photo_missing",
+        message:
+          photo === undefined
+            ? "No photo upload is recorded for this submission"
+            : "The photo upload is for a different path than the submission",
+        status: null,
+      };
+    }
+    if (photo.status === "uploaded") return null;
+    if (photo.status === "failed") {
+      return {
+        type: "permanent",
+        reason: "photo_failed",
+        code: photo.error_code === null ? null : String(photo.error_code),
+        message:
+          photo.error_message === null
+            ? "The photo upload failed"
+            : String(photo.error_message),
+        status: null,
+      };
+    }
+    // pending or uploading: nothing completed, the SDK calls uploadData again.
+    throw new TransientUploadError("waiting for the photo to upload");
+  }
+
   async function moveAside(
     transaction: UploadTransaction,
     failedIndex: number,
@@ -339,7 +387,8 @@ export function createConnector(options: ConnectorOptions): UploadConnector {
                   message: planned.message,
                   status: null,
                 }
-              : await send(planned.request);
+              : ((await gate(database, entry)) ??
+                (await send(planned.request)));
           if (outcome.type === "permanent") {
             await moveAside(transaction, i, outcome);
             rejected = true;
