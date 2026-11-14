@@ -1,5 +1,5 @@
 begin;
-select plan(242);
+select plan(249);
 
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 insert into auth.users (id, email) values
@@ -212,6 +212,7 @@ select throws_ok($$update public.sales set payment_method = 'card' where id = 'a
 select throws_ok($$update public.sales set payment_method = payment_method where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'admin: update (no-op) on sales fails');
 select throws_ok($$delete from public.sales where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'admin: delete on sales fails');
 select throws_ok($$truncate public.sales cascade$$, '23000', 'sales is append-only', 'admin: truncate (cascade) on sales fails');
+select throws_ok($$truncate public.sales$$, '0A000', null, 'admin: plain truncate on sales fails (foreign key)');
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'admin: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'admin: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'admin: delete on sale_lines fails');
@@ -224,6 +225,7 @@ select throws_ok($$update public.sales set payment_method = 'card' where id = 'a
 select throws_ok($$update public.sales set payment_method = payment_method where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'buyer: update (no-op) on sales fails');
 select throws_ok($$delete from public.sales where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'buyer: delete on sales fails');
 select throws_ok($$truncate public.sales cascade$$, '23000', 'sales is append-only', 'buyer: truncate (cascade) on sales fails');
+select throws_ok($$truncate public.sales$$, '0A000', null, 'buyer: plain truncate on sales fails (foreign key)');
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'buyer: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'buyer: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'buyer: delete on sale_lines fails');
@@ -236,6 +238,7 @@ select throws_ok($$update public.sales set payment_method = 'card' where id = 'a
 select throws_ok($$update public.sales set payment_method = payment_method where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'cashier: update (no-op) on sales fails');
 select throws_ok($$delete from public.sales where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'cashier: delete on sales fails');
 select throws_ok($$truncate public.sales cascade$$, '23000', 'sales is append-only', 'cashier: truncate (cascade) on sales fails');
+select throws_ok($$truncate public.sales$$, '0A000', null, 'cashier: plain truncate on sales fails (foreign key)');
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'cashier: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'cashier: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'cashier: delete on sale_lines fails');
@@ -248,6 +251,7 @@ select throws_ok($$update public.sales set payment_method = 'card' where id = 'a
 select throws_ok($$update public.sales set payment_method = payment_method where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'anonymous: update (no-op) on sales fails');
 select throws_ok($$delete from public.sales where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'anonymous: delete on sales fails');
 select throws_ok($$truncate public.sales cascade$$, '23000', 'sales is append-only', 'anonymous: truncate (cascade) on sales fails');
+select throws_ok($$truncate public.sales$$, '0A000', null, 'anonymous: plain truncate on sales fails (foreign key)');
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'anonymous: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'anonymous: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'anonymous: delete on sale_lines fails');
@@ -260,6 +264,7 @@ select throws_ok($$update public.sales set payment_method = 'card' where id = 'a
 select throws_ok($$update public.sales set payment_method = payment_method where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'signed-in user with no role: update (no-op) on sales fails');
 select throws_ok($$delete from public.sales where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'signed-in user with no role: delete on sales fails');
 select throws_ok($$truncate public.sales cascade$$, '23000', 'sales is append-only', 'signed-in user with no role: truncate (cascade) on sales fails');
+select throws_ok($$truncate public.sales$$, '0A000', null, 'signed-in user with no role: plain truncate on sales fails (foreign key)');
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'signed-in user with no role: delete on sale_lines fails');
@@ -272,6 +277,7 @@ select throws_ok($$update public.sales set payment_method = 'card' where id = 'a
 select throws_ok($$update public.sales set payment_method = payment_method where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'table owner with no claims: update (no-op) on sales fails');
 select throws_ok($$delete from public.sales where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'table owner with no claims: delete on sales fails');
 select throws_ok($$truncate public.sales cascade$$, '23000', 'sales is append-only', 'table owner with no claims: truncate (cascade) on sales fails');
+select throws_ok($$truncate public.sales$$, '0A000', null, 'table owner with no claims: plain truncate on sales fails (foreign key)');
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'table owner with no claims: update on sale_lines fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'table owner with no claims: update (no-op) on sale_lines fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'table owner with no claims: delete on sale_lines fails');
@@ -291,6 +297,7 @@ select throws_ok($$update public.sales set payment_method = 'card' where id = 'a
 select throws_ok($$update public.sales set payment_method = payment_method where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'replica role, owner: update (no-op) on sales still fails');
 select throws_ok($$delete from public.sales where id = 'a0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sales is append-only', 'replica role, owner: delete on sales still fails');
 select throws_ok($$truncate public.sales cascade$$, '23000', 'sales is append-only', 'replica role, owner: truncate (cascade) on sales still fails');
+select throws_ok($$truncate public.sales$$, '0A000', null, 'replica role, owner: plain truncate on sales still fails (foreign key)');
 select throws_ok($$update public.sale_lines set quantity = 5 where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'replica role, owner: update on sale_lines still fails');
 select throws_ok($$update public.sale_lines set quantity = quantity where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'replica role, owner: update (no-op) on sale_lines still fails');
 select throws_ok($$delete from public.sale_lines where id = 'b0000000-0000-0000-0000-0000000000f1'$$, '23000', 'sale_lines is append-only', 'replica role, owner: delete on sale_lines still fails');
