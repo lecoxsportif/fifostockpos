@@ -133,7 +133,9 @@ const crud = (db: FakeDatabase) =>
 
 const FORBIDDEN =
   /expected|variance|difference|discrepancy|total|sales|card|mobile money|momo|\bover\b|\bshort\b|balance/i;
-const blind = () => expect(allText()).not.toMatch(FORBIDDEN);
+// The grid button `Recent sales` (#33) is the one allowed use of the word.
+const blind = () =>
+  expect(allText().replace(/Recent sales/g, "")).not.toMatch(FORBIDDEN);
 
 async function openWith(text: string) {
   await fireEvent.changeText(field("Opening float (GHS)"), text);
@@ -820,7 +822,7 @@ describe("E. blind count", () => {
     await screen.findByText("Shift closed");
     states.push(allText());
     for (const text of states) {
-      expect(text).not.toMatch(FORBIDDEN);
+      expect(text.replace(/Recent sales/g, "")).not.toMatch(FORBIDDEN);
       expect(text).not.toMatch(
         /14000|140\.00|-?500\b|5\.00|2500|25\.00|\b800\b|8\.00|3000|30\.00|5000|50\.00|GHS [0-9]/,
       );

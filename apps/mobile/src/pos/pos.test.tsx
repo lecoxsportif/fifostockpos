@@ -230,6 +230,7 @@ const tileNames = () =>
           "Clear search",
           "Close shift",
           "View cart",
+          "Recent sales",
         ].includes(l),
     )
     .map((l) => l.split(", ")[0]!);
@@ -241,6 +242,7 @@ const isTile = (n: { props: Record<string, unknown> }) =>
     "Clear search",
     "Close shift",
     "View cart",
+    "Recent sales",
   ].includes(String(n.props.accessibilityLabel));
 const handledLists = () =>
   screen.root!.queryAll((n) => n.props.keyboardShouldPersistTaps === "handled");

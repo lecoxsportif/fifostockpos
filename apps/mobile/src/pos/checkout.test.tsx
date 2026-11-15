@@ -921,6 +921,8 @@ describe("E. sales are final", () => {
       "pos/cart.tsx",
       "pos/close-shift.tsx",
       "pos/index.tsx",
+      "pos/sales/[saleId].tsx",
+      "pos/sales/index.tsx",
     ]);
   });
 
