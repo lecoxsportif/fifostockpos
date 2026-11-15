@@ -1,4 +1,9 @@
-export { createDataLayer, type DataLayer } from "./data-layer";
+export {
+  createDataLayer,
+  SYNC_NOW_TIMEOUT_MS,
+  type DataLayer,
+  type SyncNowResult,
+} from "./data-layer";
 export type {
   DataLayerOptions,
   MySubmissionRow,

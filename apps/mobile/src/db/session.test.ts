@@ -145,15 +145,34 @@ describe("pending and status API [H]", () => {
 
   it("H2: status and watchStatus pass the SDK connection state and last synced time through", async () => {
     const h = makeHarness();
-    expect(h.layer.status()).toEqual({ connected: false, lastSyncedAt: null });
+    expect(h.layer.status()).toEqual({
+      connected: false,
+      connecting: false,
+      uploading: false,
+      downloading: false,
+      hasUploadError: false,
+      hasDownloadError: false,
+      lastSyncedAt: null,
+    });
     const seen: unknown[] = [];
     const stop = h.layer.watchStatus((s) => seen.push(s));
     const at = new Date("2026-11-14T09:00:00Z");
     h.db.setStatus({ connected: true, lastSyncedAt: at });
-    expect(h.layer.status()).toEqual({ connected: true, lastSyncedAt: at });
+    const flags = {
+      connecting: false,
+      uploading: false,
+      downloading: false,
+      hasUploadError: false,
+      hasDownloadError: false,
+    };
+    expect(h.layer.status()).toEqual({
+      connected: true,
+      ...flags,
+      lastSyncedAt: at,
+    });
     expect(seen).toEqual([
-      { connected: false, lastSyncedAt: null },
-      { connected: true, lastSyncedAt: at },
+      { connected: false, ...flags, lastSyncedAt: null },
+      { connected: true, ...flags, lastSyncedAt: at },
     ]);
     stop();
     h.db.setStatus({ connected: false, lastSyncedAt: at });

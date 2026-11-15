@@ -528,6 +528,33 @@ async function insertPhotoUpload(
   );
 }
 
+export const SYNC_NOW_TIMEOUT_MS = 30000;
+
+export type SyncNowResult =
+  | { kind: "done"; pending: number }
+  | { kind: "offline" }
+  | { kind: "failed" }
+  | { kind: "timeout" };
+
+function cloneStatus(s: SyncStatusInfo): SyncStatusInfo {
+  return {
+    ...s,
+    lastSyncedAt: s.lastSyncedAt === null ? null : new Date(s.lastSyncedAt),
+  };
+}
+
+function sameStatus(a: SyncStatusInfo, b: SyncStatusInfo): boolean {
+  return (
+    a.connected === b.connected &&
+    a.connecting === b.connecting &&
+    a.uploading === b.uploading &&
+    a.downloading === b.downloading &&
+    a.hasUploadError === b.hasUploadError &&
+    a.hasDownloadError === b.hasDownloadError &&
+    (a.lastSyncedAt?.getTime() ?? null) === (b.lastSyncedAt?.getTime() ?? null)
+  );
+}
+
 export function createDataLayer(options: DataLayerOptions) {
   const { db, session } = options;
   const now = options.now ?? (() => new Date().toISOString());
@@ -1397,6 +1424,84 @@ export function createDataLayer(options: DataLayerOptions) {
     return (await db.getUploadQueueStats()).count;
   }
 
+  let syncInflight: Promise<SyncNowResult> | null = null;
+
+  function runSyncNow(): Promise<SyncNowResult> {
+    try {
+      if (!db.status().connected) return Promise.resolve({ kind: "offline" });
+    } catch {
+      return Promise.resolve({ kind: "failed" });
+    }
+    return new Promise<SyncNowResult>((resolve) => {
+      let finished = false;
+      let off: (() => void) | null = null;
+      let connectReturned = false;
+      let before: Date | null = null;
+      let latest: SyncStatusInfo | null = null;
+      const timer = setTimeout(
+        () => finish({ kind: "timeout" }),
+        SYNC_NOW_TIMEOUT_MS,
+      );
+      function finish(result: SyncNowResult): void {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        off?.();
+        off = null;
+        resolve(result);
+      }
+      const evaluate = (s: SyncStatusInfo): void => {
+        if (finished || !connectReturned) return;
+        const hasError = s.hasUploadError || s.hasDownloadError;
+        if (!s.uploading && hasError) {
+          finish({ kind: "failed" });
+        } else if (!s.connected && !s.connecting) {
+          finish({ kind: "failed" });
+        } else if (
+          s.connected &&
+          !s.uploading &&
+          !s.downloading &&
+          !hasError &&
+          s.lastSyncedAt !== null &&
+          (before === null || s.lastSyncedAt.getTime() > before.getTime())
+        ) {
+          pendingCount().then(
+            (pending) => finish({ kind: "done", pending }),
+            () => finish({ kind: "failed" }),
+          );
+        }
+      };
+      void (async () => {
+        try {
+          await guardOwner();
+          if (finished) return;
+          before = db.status().lastSyncedAt;
+          off = db.onStatusChange((s) => {
+            latest = cloneStatus(s);
+            evaluate(latest);
+          });
+          await db.connect(connector);
+          if (finished) return;
+          connectReturned = true;
+          runner?.nudge();
+          // Events that arrived while connect ran count as the first ones after it.
+          if (latest !== null) evaluate(latest);
+        } catch {
+          finish({ kind: "failed" });
+        }
+      })();
+    });
+  }
+
+  function syncNow(): Promise<SyncNowResult> {
+    if (syncInflight !== null) return syncInflight;
+    const attempt: Promise<SyncNowResult> = runSyncNow().finally(() => {
+      if (syncInflight === attempt) syncInflight = null;
+    });
+    syncInflight = attempt;
+    return attempt;
+  }
+
   return {
     connector,
     items,
@@ -1467,12 +1572,39 @@ export function createDataLayer(options: DataLayerOptions) {
     },
 
     status(): SyncStatusInfo {
-      return db.status();
+      return cloneStatus(db.status());
     },
+    /**
+     * Calls `cb` synchronously with the current status, then after each change that
+     * gives a status not equal to the last one delivered. Each value is a fresh object.
+     */
     watchStatus(cb: (status: SyncStatusInfo) => void): () => void {
-      cb(db.status());
-      return db.onStatusChange(cb);
+      let last = cloneStatus(db.status()); // a throw here leaves nothing registered
+      let active = true;
+      cb(cloneStatus(last));
+      const off = db.onStatusChange(() => {
+        if (!active) return;
+        let next: SyncStatusInfo;
+        try {
+          next = cloneStatus(db.status());
+        } catch {
+          return; // skip the event, never throw into the SDK
+        }
+        if (sameStatus(last, next)) return;
+        last = next;
+        cb(cloneStatus(next));
+      });
+      return () => {
+        active = false;
+        off();
+      };
     },
+
+    /**
+     * Reconnects through the connect path (the SDK has no other public trigger) and
+     * resolves when that sync finished, failed or ran out of time. Never rejects.
+     */
+    syncNow,
 
     /** Stores the owner (or throws DifferentUserError) and starts syncing. */
     async connect(): Promise<void> {

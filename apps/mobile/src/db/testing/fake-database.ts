@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { SCHEMA_DEF } from "../schema-def";
+import { DISCONNECTED_STATUS } from "../types";
 import type {
   Connector,
   LocalDatabase,
@@ -44,9 +45,13 @@ export class FakeDatabase implements LocalDatabase {
   private readonly statusListeners = new Set<(s: SyncStatusInfo) => void>();
   private lock: Promise<unknown> = Promise.resolve();
   private txCounter = 0;
-  private current: SyncStatusInfo = { connected: false, lastSyncedAt: null };
+  private current: SyncStatusInfo = { ...DISCONNECTED_STATUS };
 
   connector: Connector | null = null;
+  /** Number of `connect` calls. */
+  connectCalls = 0;
+  /** Called by `connect` after it stores the connector (script a sync here). */
+  onConnect?: (connector: Connector) => void | Promise<void>;
   disconnectAndClearCalls = 0;
   /** Set to make the next disconnectAndClear reject, like an SDK failure. */
   failClear: Error | null = null;
@@ -302,13 +307,20 @@ export class FakeDatabase implements LocalDatabase {
     this.statusListeners.add(cb);
     return () => this.statusListeners.delete(cb);
   }
-  setStatus(status: SyncStatusInfo): void {
-    this.current = status;
-    for (const cb of [...this.statusListeners]) cb(status);
+  /** Number of registered status listeners. */
+  statusListenerCount(): number {
+    return this.statusListeners.size;
+  }
+  /** Merges `status` over the current status and notifies the listeners. */
+  setStatus(status: Partial<SyncStatusInfo>): void {
+    this.current = { ...this.current, ...status };
+    for (const cb of [...this.statusListeners]) cb(this.current);
   }
 
   async connect(connector: Connector): Promise<void> {
+    this.connectCalls++;
     this.connector = connector;
+    await this.onConnect?.(connector);
   }
 
   async disconnectAndClear(): Promise<void> {
@@ -319,6 +331,7 @@ export class FakeDatabase implements LocalDatabase {
       this.run(`DELETE FROM ${name}`, []);
     this.run("DELETE FROM ps_crud", []);
     this.notify();
+    this.setStatus({ ...DISCONNECTED_STATUS });
   }
 
   // ---- test helpers ---------------------------------------------------------

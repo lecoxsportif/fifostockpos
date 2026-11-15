@@ -20,9 +20,32 @@ const DB_FILENAME = "fifostockpos.db";
  */
 export const QUEUE_READ_LIMIT = 100000;
 
-function statusOf(db: PowerSyncDatabase): SyncStatusInfo {
-  const s = db.currentStatus;
-  return { connected: s.connected, lastSyncedAt: s.lastSyncedAt ?? null };
+/** The SDK getters `statusOf` reads (a plain object with these is enough in tests). */
+export interface SdkStatusLike {
+  connected: boolean;
+  connecting: boolean;
+  uploading: boolean;
+  downloading: boolean;
+  uploadError?: Error;
+  downloadError?: Error;
+  lastSyncedAt?: Date;
+}
+
+/**
+ * Reads the non-deprecated getters (not `dataFlowStatus`). No `Error` object or message
+ * is exposed. An undefined or invalid `lastSyncedAt` becomes null.
+ */
+export function statusOf(s: SdkStatusLike): SyncStatusInfo {
+  const at = s.lastSyncedAt;
+  return {
+    connected: s.connected,
+    connecting: s.connecting,
+    uploading: s.uploading,
+    downloading: s.downloading,
+    hasUploadError: s.uploadError !== undefined,
+    hasDownloadError: s.downloadError !== undefined,
+    lastSyncedAt: at instanceof Date && !Number.isNaN(at.getTime()) ? at : null,
+  };
 }
 
 /** Wraps the SDK database in the thin `LocalDatabase` interface (callback APIs only). */
@@ -118,9 +141,11 @@ export function toLocalDatabase(db: PowerSyncDatabase): LocalDatabase {
       push();
       db.onChange({ onChange: push }, { tables: ["ps_crud"], signal });
     },
-    status: () => statusOf(db),
+    status: () => statusOf(db.currentStatus),
     onStatusChange(cb) {
-      return db.registerListener({ statusChanged: () => cb(statusOf(db)) });
+      return db.registerListener({
+        statusChanged: () => cb(statusOf(db.currentStatus)),
+      });
     },
     async connect(connector: Connector) {
       await db.connect({

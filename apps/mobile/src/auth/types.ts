@@ -65,6 +65,8 @@ export type DataLayerPort = Pick<
   | "failedUploads"
   | "newId"
   | "status"
+  | "watchStatus"
+  | "syncNow"
 > & {
   items: Pick<DataLayer["items"], "findByBarcode" | "search" | "get">;
   sellable: Pick<DataLayer["sellable"], "watch" | "findByBarcode">;

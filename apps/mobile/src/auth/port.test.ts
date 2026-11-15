@@ -12,6 +12,10 @@ describe("DataLayerPort", () => {
         () => undefined,
       )();
       port.status();
+      port.watchStatus((s) => void s.hasDownloadError)();
+      void port.syncNow();
+      // @ts-expect-error the port has no pendingCount
+      void port.pendingCount;
       port.watchOldestQueuedAt((at: string | null) => void at)();
       // @ts-expect-error the port has no shifts.get
       void port.shifts.get;

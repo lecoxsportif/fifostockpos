@@ -1,3 +1,4 @@
+import { DISCONNECTED_STATUS, type SyncStatusInfo } from "../../db/types";
 import { createAuthService, type AuthService } from "../service";
 import { PROFILE_KEY, SESSION_KEY } from "../constants";
 import {
@@ -176,6 +177,9 @@ export interface Env {
   layer: {
     connect: jest.Mock;
     clearLocalData: jest.Mock;
+    status: jest.Mock;
+    watchStatus: jest.Mock;
+    syncNow: jest.Mock;
     watchPendingCount: jest.Mock;
     watchOldestQueuedAt: jest.Mock;
     failedUploads: { watch: jest.Mock };
@@ -203,6 +207,12 @@ export function makeEnv(
     clearLocalData: jest.fn<Promise<void>, [{ discardPending?: boolean }?]>(
       async () => {},
     ),
+    status: jest.fn(() => ({ ...DISCONNECTED_STATUS })),
+    watchStatus: jest.fn((cb: (s: SyncStatusInfo) => void) => {
+      cb({ ...DISCONNECTED_STATUS });
+      return jest.fn();
+    }),
+    syncNow: jest.fn(async () => ({ kind: "offline" as const })),
     // Default: call back at once with 0 and hand back an unsubscribe function.
     watchPendingCount: jest.fn((cb: (n: number) => void) => {
       cb(0);

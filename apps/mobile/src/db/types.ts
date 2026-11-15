@@ -25,8 +25,26 @@ export interface UploadTransaction {
 
 export interface SyncStatusInfo {
   connected: boolean;
+  connecting: boolean;
+  uploading: boolean;
+  downloading: boolean;
+  /** True when the SDK holds an upload error. The error itself is never exposed. */
+  hasUploadError: boolean;
+  /** True when the SDK holds a download error. The error itself is never exposed. */
+  hasDownloadError: boolean;
   lastSyncedAt: Date | null;
 }
+
+/** The status of a database that is not connected and has never synced. */
+export const DISCONNECTED_STATUS: SyncStatusInfo = {
+  connected: false,
+  connecting: false,
+  uploading: false,
+  downloading: false,
+  hasUploadError: false,
+  hasDownloadError: false,
+  lastSyncedAt: null,
+};
 
 export interface Connector {
   fetchCredentials(): Promise<{ endpoint: string; token: string } | null>;
