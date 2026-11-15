@@ -302,3 +302,14 @@ Code: `apps/mobile/src/intake/makola/` (the route file is a thin wrapper). The p
 - Leaving without a save (Cancel, hardware Back, unmount) deletes the photo. After a save the queue owns the file. No draft is kept: a killed app leaves a file for #136 and the next visit starts at the camera.
 - One submission id per visit, made when the first photo is accepted, reused for every press, retry and retake. Submit checks that the photo file still exists and that the item is still active before saving.
 - Success goes to `/intake?saved=1` (the home shows the confirmation once). A waiting photo is already counted in `1 waiting to upload`: the gated submission is a queued row, so #35 needs no second count.
+
+### Mobile sync status (#35)
+
+Code: `apps/mobile/src/sync/` (`SyncHeader`, `SyncDetailsScreen`, `useSyncSummary`, pure texts in `format.ts`, constants in `constants.ts`); the route `app/(app)/sync-status.tsx` only renders the screen inside `StaffGuard`.
+
+- One `SyncHeader`, rendered once by `RoleGroupLayout` for the Cashier and Buyer groups (never for Admin, No access or a signed-out user). It is one `link` that opens `/sync-status` (`Back` returns, or goes home on a cold start). Parts in order: `Online` / `Offline` with a drawn icon, `synced just now` / `N min ago` / `N h ago` / `N d ago` / `never synced`, `N waiting to upload` / `Nothing waiting to upload`, `N failed to upload`, `Waiting too long`.
+- Connectivity: **Online means PowerSync `connected` is true; everything else, `connecting` included, is Offline.** No network package (no NetInfo, no `expo-network`, no probe); how fast the SDK reports airplane mode is checked on a device in #162.
+- Counts are queued rows (a sale with n lines counts n + 1), the same unit as the Intake home. The oldest wait comes from `watchOldestQueuedAt` (the phone's own clock).
+- `SYNC_STALE_AFTER_HOURS = 12`: `Waiting too long` shows when something is pending and the oldest has waited strictly more than that (a negative wait counts as 0), online or offline. `SYNC_TICK_MS = 30000` re-renders the relative times and the stale check, and the app coming back to the foreground does too.
+- Icons are `View`s (`sync-icon-online`, `sync-icon-offline`, `sync-icon-warning`) hidden from screen readers; the text carries the meaning.
+- The details list the failed uploads read-only (type, time, a fixed reason text, `Error code: X`); the payload and the server message are never shown. `Sync now` calls `syncNow()` of the data layer and shows its result.

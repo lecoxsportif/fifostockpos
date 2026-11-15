@@ -4,6 +4,7 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import { render } from "@testing-library/react-native";
 import { Text } from "react-native";
@@ -334,8 +335,13 @@ describe("A. seam and state", () => {
 describe("B. gate", () => {
   it("B1: shows the frame, the form in order, and no grid, search, cart line or Close shift", async () => {
     await mount();
+    // The sync header (#35) sits above the screen: only the screen's own texts here.
+    const header = within(screen.getByTestId("sync-header")).queryAllByText(
+      /./,
+    );
     const texts = screen
       .queryAllByText(/./)
+      .filter((n) => !header.includes(n))
       .map((n) => [n.props.children].flat(5).join(""));
     expect(texts).toEqual([
       "POS home",

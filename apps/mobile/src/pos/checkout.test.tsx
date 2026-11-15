@@ -661,7 +661,8 @@ describe("D. Complete Sale", () => {
     expect(t.db.rows("sales")).toHaveLength(1);
     expect(await t.layer.pendingCount()).toBe(2);
     expect(t.fetchSpy).not.toHaveBeenCalled();
-    expect(allText()).not.toMatch(/offline/i);
+    // The sync header says Offline here (#35); the screen itself must not.
+    expect(allText().replace(/^Offline$/m, "")).not.toMatch(/offline/i);
   });
 
   it("D5: two presses in one event give one sale", async () => {

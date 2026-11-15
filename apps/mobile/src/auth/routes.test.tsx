@@ -459,17 +459,18 @@ describe("F/G in the UI: restart, notice, Check again, foreground", () => {
   });
 
   it("G2: the app coming back to the foreground can move a user to the new home", async () => {
-    let handler: ((state: string) => void) | undefined;
+    // The sync header (#35) listens for the foreground too: keep every handler.
+    const handlers: ((state: string) => void)[] = [];
     const spy = jest
       .spyOn(AppState, "addEventListener")
       .mockImplementation((_type, h) => {
-        handler = h as (state: string) => void;
+        handlers.push(h as (state: string) => void);
         return { remove: () => undefined };
       });
     const { env } = await mountSignedIn(ACCOUNTS.cashier);
     await screen.findByText("POS home");
     env.client.profileOverride = { role: "buyer", active: true };
-    await act(async () => handler?.("active"));
+    await act(async () => handlers.forEach((h) => h("active")));
     expect(await screen.findByText("Intake home")).toBeTruthy();
     expect(screen).toHavePathname("/intake");
     spy.mockRestore();

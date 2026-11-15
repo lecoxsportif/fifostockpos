@@ -283,7 +283,8 @@ describe("D. waiting-to-upload count", () => {
   it("D: 0 shows All synced", async () => {
     await mountBuyer();
     expect(await screen.findByText("All synced")).toBeTruthy();
-    expect(screen.queryByText(/waiting to upload/)).toBeNull();
+    // The sync header says "Nothing waiting to upload" (#35); no "N waiting" count.
+    expect(screen.queryByText(/^\d+ waiting to upload$/)).toBeNull();
   });
 
   it.each([1, 2, 3, 120])("D: %i shows the exact text", async (n) => {
@@ -293,7 +294,10 @@ describe("D. waiting-to-upload count", () => {
         return jest.fn();
       }),
     );
-    expect(await screen.findByText(`${n} waiting to upload`)).toBeTruthy();
+    // Twice now: the Intake home and the sync header (#35).
+    expect(await screen.findAllByText(`${n} waiting to upload`)).toHaveLength(
+      2,
+    );
     expect(screen.queryByText("All synced")).toBeNull();
   });
 
@@ -350,8 +354,9 @@ describe("D. waiting-to-upload count", () => {
     await screen.findByText("Intake home");
     await press("Sign out");
     await screen.findByLabelText("Email");
-    expect(h.unsubPending).toHaveBeenCalledTimes(1);
-    expect(h.unsubFailed).toHaveBeenCalledTimes(1);
+    // Two subscribers now: the Intake home and the sync header (#35).
+    expect(h.unsubPending).toHaveBeenCalledTimes(2);
+    expect(h.unsubFailed).toHaveBeenCalledTimes(2);
     await emit(h.pending, 9);
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
@@ -395,7 +400,8 @@ describe("E. failed uploads line", () => {
         return jest.fn();
       });
     });
-    expect(await screen.findByText("2 waiting to upload")).toBeTruthy();
+    // Twice now: the Intake home and the sync header (#35).
+    expect(await screen.findAllByText("2 waiting to upload")).toHaveLength(2);
     expect(
       screen.getByText("3 failed to upload. See My submissions."),
     ).toBeTruthy();

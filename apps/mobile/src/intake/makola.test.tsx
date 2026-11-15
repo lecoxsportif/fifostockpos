@@ -884,7 +884,8 @@ describe("E. saving", () => {
     expect(screen).toHavePathname("/intake");
     expect(router.canGoBack()).toBe(false);
     expect(screen.queryByRole("header", { name: "Makola" })).toBeNull();
-    expect(await screen.findByText("1 waiting to upload")).toBeTruthy();
+    // Twice now: the Intake home and the sync header (#35).
+    expect(await screen.findAllByText("1 waiting to upload")).toHaveLength(2);
     expect(photoFiles()).toHaveLength(1);
     expect(submissionRows(ctx.db)).toHaveLength(1);
   });
@@ -1007,7 +1008,10 @@ describe("H. offline and accessibility", () => {
       await submit();
       await screen.findByText(SAVED_TEXT);
       expect(globalFetch).not.toHaveBeenCalled();
-      expect(visibleText()).not.toMatch(/offline|error/i);
+      // The sync header says Offline here (#35); the screen itself must not.
+      expect(visibleText().replace(/^Offline$/m, "")).not.toMatch(
+        /offline|error/i,
+      );
       expect(submissionRows(ctx.db)).toHaveLength(1);
       expect(queueRows(ctx.db)).toHaveLength(1);
     } finally {

@@ -1,9 +1,10 @@
 import { Redirect, Stack } from "expo-router";
 import type { ReactNode } from "react";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 import { AuthProvider, homeHref, useAuthState } from "./provider";
 import type { Access } from "./types";
 import type { AuthService } from "./service";
+import { SyncHeader } from "../sync/SyncHeader";
 
 /** Providers plus the Loading gate: no route renders (or redirects) until storage is read. */
 export function RootGate({ service }: { service: AuthService }) {
@@ -44,7 +45,22 @@ export function RoleGroupLayout({ role }: { role: Access }) {
   const state = useAuthState();
   if (state.status !== "signedIn") return <Redirect href="/sign-in" />;
   if (state.access !== role) return <Redirect href={homeHref(state)} />;
-  return <Stack screenOptions={{ headerShown: false }} />;
+  // The sync header (#35) is mounted once per group; Admin has none (it needs a connection).
+  return (
+    <View style={{ flex: 1 }}>
+      {role === "cashier" || role === "buyer" ? <SyncHeader /> : null}
+      <Stack screenOptions={{ headerShown: false }} />
+    </View>
+  );
+}
+
+/** `/sync-status`: Cashier and Buyer only; anyone else goes to their own home. */
+export function StaffGuard({ children }: { children: ReactNode }) {
+  const state = useAuthState();
+  if (state.status !== "signedIn") return <Redirect href="/sign-in" />;
+  if (state.access !== "cashier" && state.access !== "buyer")
+    return <Redirect href={homeHref(state)} />;
+  return <>{children}</>;
 }
 
 /** `/no-access` stays only for No access users. */

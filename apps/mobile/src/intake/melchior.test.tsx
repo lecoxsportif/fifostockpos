@@ -1049,7 +1049,10 @@ describe("H. offline and accessibility", () => {
   it("H1: full known-item and new-item flows make no network call", async () => {
     const ctx = await mount({ items: [TOMATO], offline: true });
     await scanKnown();
-    expect(visibleText()).not.toMatch(/offline|error/i);
+    // The sync header says Offline here (#35); the screen itself must not.
+    expect(visibleText().replace(/^Offline$/m, "")).not.toMatch(
+      /offline|error/i,
+    );
     await fill("1", "2");
     await submit();
     await screen.findByText(
@@ -1063,7 +1066,9 @@ describe("H. offline and accessibility", () => {
     await screen.findByText(
       "Purchase saved. It will go to the Admin for approval.",
     );
-    expect(visibleText()).not.toMatch(/offline|error/i);
+    expect(visibleText().replace(/^Offline$/m, "")).not.toMatch(
+      /offline|error/i,
+    );
     expect(ctx.fetchSpy).not.toHaveBeenCalled();
     expect(ctx.env.client.fetchProfile).toHaveBeenCalled();
     expect(submissionRows(ctx.db)).toHaveLength(2);

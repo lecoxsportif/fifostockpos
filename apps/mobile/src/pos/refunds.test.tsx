@@ -5,6 +5,7 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import { router } from "expo-router";
 import { ACCOUNTS, makeEnv, seedStore } from "../auth/testing/harness";
@@ -194,11 +195,16 @@ async function mount(opts: Opts = {}) {
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = async (name: string | RegExp) => fireEvent.press(btn(name));
 const radio = (name: string) => screen.getByRole("radio", { name });
-const allText = () =>
-  screen
+// The text of the screen's content: the sync header (#35) is left out.
+const allText = () => {
+  const header = screen.queryByTestId("sync-header");
+  const own = header ? new Set(within(header).queryAllByText(/./)) : new Set();
+  return screen
     .queryAllByText(/./)
+    .filter((n) => !own.has(n))
     .map((n) => [n.props.children].flat(5).join(""))
     .join("\n");
+};
 const text = (t: string) => screen.getAllByText(t)[0]!;
 const has = (t: string) => screen.queryByText(t) !== null;
 const refundRows = (db: FakeDatabase) => db.rows("refunds");

@@ -893,9 +893,10 @@ describe("E. live updates and offline", () => {
       }),
     });
     expect(await screen.findByText("Loading submissions...")).toBeTruthy();
-    expect(cbs).toHaveLength(3);
+    // One more failedUploads watch: the sync header (#35).
+    expect(cbs).toHaveLength(4);
     await view.unmount();
-    for (const u of unsub) expect(u).toHaveBeenCalledTimes(1);
+    expect(unsub.map((u) => u.mock.calls.length)).toEqual([1, 2, 1]);
     error.mockClear();
     warn.mockClear();
     for (const cb of cbs) await act(async () => cb([]));
@@ -960,7 +961,7 @@ describe("F. failed uploads", () => {
     });
     await screen.findByText("2 failed to upload. See My submissions.");
     await fireEvent.press(
-      screen.getByRole("link", { name: /failed to upload/ }),
+      screen.getByRole("link", { name: /^\d+ failed to upload\. See/ }),
     );
     await screen.findByText("Failed uploads");
     expect(failedIds()).toHaveLength(2);

@@ -207,9 +207,9 @@ export function makeEnv(
     clearLocalData: jest.fn<Promise<void>, [{ discardPending?: boolean }?]>(
       async () => {},
     ),
-    status: jest.fn(() => ({ ...DISCONNECTED_STATUS })),
+    status: jest.fn(() => ({ ...DISCONNECTED_STATUS, connected: true })),
     watchStatus: jest.fn((cb: (s: SyncStatusInfo) => void) => {
-      cb({ ...DISCONNECTED_STATUS });
+      cb({ ...DISCONNECTED_STATUS, connected: true });
       return jest.fn();
     }),
     syncNow: jest.fn(async () => ({ kind: "offline" as const })),
