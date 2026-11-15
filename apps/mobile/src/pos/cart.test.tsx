@@ -3,6 +3,8 @@ import { Text } from "react-native";
 import {
   CartProvider,
   MAX_LINE_QUANTITY,
+  cartTotal,
+  lineTotal,
   useCart,
   type Cart,
   type CartItemInput,
@@ -135,5 +137,141 @@ describe("cart seam", () => {
     await view.rerender(<App show />);
     expect(view.getByText("units 1")).toBeTruthy();
     expect(cart.lines).toHaveLength(1);
+  });
+});
+
+describe("cart editing (#32)", () => {
+  const act1 = async (fn: () => void) => act(async () => fn());
+
+  it("setQuantity sets an existing line and returns true for 1..999", async () => {
+    const c = await setup();
+    await c.add(MILK);
+    await c.add(RICE);
+    for (const q of [1, 5, 999]) {
+      let ok = false;
+      await act1(() => {
+        ok = c.cart.setQuantity("m", q);
+      });
+      expect(ok).toBe(true);
+      expect(c.cart.lines[0]?.quantity).toBe(q);
+    }
+    expect(c.cart.lines.map((l) => l.itemId)).toEqual(["m", "r"]);
+    expect(c.cart.lines[0]?.unitPrice).toBe(1250);
+  });
+
+  it.each([0, 1000, 1.5, -1, NaN, Infinity, -Infinity])(
+    "setQuantity(%p) returns false and changes nothing",
+    async (bad) => {
+      const c = await setup();
+      await c.add(MILK);
+      await c.add(MILK);
+      let ok = true;
+      await act1(() => {
+        ok = c.cart.setQuantity("m", bad);
+      });
+      expect(ok).toBe(false);
+      expect(c.cart.lines[0]?.quantity).toBe(2);
+    },
+  );
+
+  it("setQuantity for an unknown item returns false and changes nothing", async () => {
+    const c = await setup();
+    await c.add(MILK);
+    let ok = true;
+    await act1(() => {
+      ok = c.cart.setQuantity("zzz", 3);
+    });
+    expect(ok).toBe(false);
+    expect(c.cart.lines).toHaveLength(1);
+    expect(c.cart.lines[0]?.quantity).toBe(1);
+  });
+
+  it("removeLine removes that line, keeps the order of the others and ignores an unknown id", async () => {
+    const c = await setup();
+    await c.add(MILK);
+    await c.add(RICE);
+    await act1(() => c.cart.removeLine("zzz"));
+    expect(c.cart.lines).toHaveLength(2);
+    await act1(() => c.cart.removeLine("m"));
+    expect(c.cart.lines.map((l) => l.itemId)).toEqual(["r"]);
+    expect(c.cart.lines[0]?.unitPrice).toBe(56000);
+    expect(c.cart.unitCount).toBe(1);
+  });
+
+  it("a removed item added again is a new line at the new price, at the end", async () => {
+    const c = await setup();
+    await c.add(MILK);
+    await c.add(RICE);
+    await act1(() => c.cart.removeLine("m"));
+    await c.add({ ...MILK, currentPrice: 9900 });
+    expect(c.cart.lines.map((l) => [l.itemId, l.unitPrice])).toEqual([
+      ["r", 56000],
+      ["m", 9900],
+    ]);
+  });
+
+  it("clear empties the cart and the saleAttempt", async () => {
+    const c = await setup();
+    await c.add(MILK);
+    await act1(() =>
+      c.cart.setSaleAttempt({ saleId: "s1", lineIds: { m: "l1" } }),
+    );
+    expect(c.cart.saleAttempt).toEqual({ saleId: "s1", lineIds: { m: "l1" } });
+    await act1(() => c.cart.clear());
+    expect(c.cart.lines).toEqual([]);
+    expect(c.cart.unitCount).toBe(0);
+    expect(c.cart.saleAttempt).toBeNull();
+  });
+
+  it("the saleAttempt survives a quantity change, an add and a remove", async () => {
+    const c = await setup();
+    await c.add(MILK);
+    await c.add(RICE);
+    const attempt = { saleId: "s1", lineIds: { m: "l1", r: "l2" } };
+    await act1(() => c.cart.setSaleAttempt(attempt));
+    await act1(() => {
+      c.cart.setQuantity("m", 4);
+    });
+    await c.add(MILK);
+    await act1(() => c.cart.removeLine("r"));
+    expect(c.cart.saleAttempt).toEqual(attempt);
+    await act1(() => c.cart.setSaleAttempt(null));
+    expect(c.cart.saleAttempt).toBeNull();
+  });
+
+  it("the CartLine keys are exactly itemId, name, unit, unitPrice, quantity", async () => {
+    const c = await setup();
+    await c.add(MILK);
+    expect(Object.keys(c.cart.lines[0]!).sort()).toEqual([
+      "itemId",
+      "name",
+      "quantity",
+      "unit",
+      "unitPrice",
+    ]);
+  });
+});
+
+describe("money helpers (#32)", () => {
+  const MAX = 9007199254740991;
+  const l = (quantity: number, unitPrice: number) => ({ quantity, unitPrice });
+
+  it("lineTotal in exact integers", () => {
+    expect(lineTotal(l(3, 1250))).toEqual({ ok: true, pesewas: 3750 });
+    expect(lineTotal(l(999, 56000))).toEqual({ ok: true, pesewas: 55944000 });
+    expect(lineTotal(l(4, 0))).toEqual({ ok: true, pesewas: 0 });
+    expect(lineTotal(l(1, MAX))).toEqual({ ok: true, pesewas: MAX });
+    expect(lineTotal(l(2, MAX))).toEqual({ ok: false });
+  });
+
+  it("cartTotal in exact integers", () => {
+    expect(cartTotal([l(2, 1250), l(1, 5), l(4, 0)])).toEqual({
+      ok: true,
+      pesewas: 2505,
+    });
+    expect(cartTotal([])).toEqual({ ok: true, pesewas: 0 });
+    expect(cartTotal([l(1, MAX)])).toEqual({ ok: true, pesewas: MAX });
+    expect(cartTotal([l(1, MAX), l(1, MAX)])).toEqual({ ok: false });
+    expect(cartTotal([l(1, MAX), l(1, 1)])).toEqual({ ok: false });
   });
 });

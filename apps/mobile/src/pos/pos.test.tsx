@@ -224,16 +224,24 @@ const tileNames = () =>
     .map((b) => String(b.props.accessibilityLabel))
     .filter(
       (l) =>
-        !["Sign out", "Scan barcode", "Clear search", "Close shift"].includes(
-          l,
-        ),
+        ![
+          "Sign out",
+          "Scan barcode",
+          "Clear search",
+          "Close shift",
+          "View cart",
+        ].includes(l),
     )
     .map((l) => l.split(", ")[0]!);
 const isTile = (n: { props: Record<string, unknown> }) =>
   n.props.accessibilityRole === "button" &&
-  !["Sign out", "Scan barcode", "Clear search", "Close shift"].includes(
-    String(n.props.accessibilityLabel),
-  );
+  ![
+    "Sign out",
+    "Scan barcode",
+    "Clear search",
+    "Close shift",
+    "View cart",
+  ].includes(String(n.props.accessibilityLabel));
 const handledLists = () =>
   screen.root!.queryAll((n) => n.props.keyboardShouldPersistTaps === "handled");
 /** Tiles per row of the grid (rows are the flex-row views that hold tiles). */

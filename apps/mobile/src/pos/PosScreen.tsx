@@ -159,6 +159,11 @@ function PosGrid({ header }: { header: ReactNode }) {
         <Text
           style={styles.sub}
         >{`Cart: ${count} ${count === 1 ? "item" : "items"}`}</Text>
+        <Button
+          title="View cart"
+          secondary
+          onPress={() => router.navigate("/pos/cart")}
+        />
         {rows === null ? null : (
           <Button
             title="Scan barcode"
