@@ -11,6 +11,7 @@ import {
   type ValidationIssue,
 } from "./errors";
 import { ensureOwner } from "./ownership";
+import { parseTimestamp } from "./timestamps";
 import {
   createPhotoRunner,
   type PhotoRunner,
@@ -1331,6 +1332,67 @@ export function createDataLayer(options: DataLayerOptions) {
     },
   };
 
+  /** Counted queue entries: table to the ops of that table whose time is read. */
+  const OLDEST_TABLES: Record<string, readonly string[]> = {
+    sales: ["PUT"],
+    sale_lines: ["PUT"],
+    refunds: ["PUT"],
+    purchase_submissions: ["PUT"],
+    shifts: ["PUT", "PATCH"],
+  };
+  /** One statement per table; the ids travel as one JSON parameter. */
+  const OLDEST_SQL: Record<string, string> = {
+    sales:
+      "SELECT id, device_time AS t FROM sales WHERE id IN (SELECT value FROM json_each(?))",
+    sale_lines:
+      "SELECT l.id AS id, s.device_time AS t FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.id IN (SELECT value FROM json_each(?))",
+    refunds:
+      "SELECT id, device_time AS t FROM refunds WHERE id IN (SELECT value FROM json_each(?))",
+    purchase_submissions:
+      "SELECT id, created_at AS t FROM purchase_submissions WHERE id IN (SELECT value FROM json_each(?))",
+    shifts:
+      "SELECT id, opened_at AS opened, closed_at AS closed FROM shifts WHERE id IN (SELECT value FROM json_each(?))",
+  };
+
+  /** Epoch ms of the oldest counted queued row, or null. */
+  async function readOldestQueued(): Promise<number | null> {
+    const entries = await db.getQueueEntries();
+    const wanted = new Map<string, Map<string, Set<string>>>();
+    for (const e of entries) {
+      if (!OLDEST_TABLES[e.table]?.includes(e.op)) continue;
+      let ids = wanted.get(e.table);
+      if (ids === undefined) wanted.set(e.table, (ids = new Map()));
+      const ops = ids.get(e.id) ?? new Set<string>();
+      ops.add(e.op);
+      ids.set(e.id, ops);
+    }
+    const reads = [...wanted].map(async ([table, ids]) => {
+      const rows = await db.getAll(OLDEST_SQL[table] as string, [
+        JSON.stringify([...ids.keys()]),
+      ]);
+      const times: unknown[] = [];
+      for (const r of rows) {
+        const ops = ids.get(String(r.id));
+        if (ops === undefined) continue;
+        if (table === "shifts") {
+          if (ops.has("PUT")) times.push(r.opened);
+          if (ops.has("PATCH")) times.push(r.closed);
+        } else {
+          times.push(r.t);
+        }
+      }
+      return times;
+    });
+    let oldest: number | null = null;
+    for (const times of await Promise.all(reads)) {
+      for (const t of times) {
+        const ms = parseTimestamp(t);
+        if (ms !== null && (oldest === null || ms < oldest)) oldest = ms;
+      }
+    }
+    return oldest;
+  }
+
   async function pendingCount(): Promise<number> {
     return (await db.getUploadQueueStats()).count;
   }
@@ -1362,6 +1424,45 @@ export function createDataLayer(options: DataLayerOptions) {
         },
         { signal: controller.signal },
       );
+      return () => controller.abort();
+    },
+
+    /**
+     * Calls back (asynchronously) with the earliest write time of the queued rows (ISO
+     * UTC, or null) and after each queue change whose value differs. The time is the
+     * phone's own clock reading in the row; see the README.
+     */
+    watchOldestQueuedAt(cb: (at: string | null) => void): () => void {
+      const controller = new AbortController();
+      const { signal } = controller;
+      let latest = 0;
+      let last: string | null | undefined;
+      const refresh = async (): Promise<void> => {
+        const run = ++latest;
+        try {
+          const ms = await readOldestQueued();
+          if (signal.aborted || run !== latest) return;
+          const at = ms === null ? null : new Date(ms).toISOString();
+          if (at === last) return;
+          last = at;
+          cb(at);
+        } catch {
+          // a rejected read: the previous value stays
+        }
+      };
+      try {
+        // Only the change trigger is used; the table and the ids are of no interest.
+        db.watchQueuedIds(
+          "purchase_submissions",
+          () => {
+            if (!signal.aborted) void refresh();
+          },
+          { signal },
+        );
+      } catch (error) {
+        controller.abort();
+        throw error;
+      }
       return () => controller.abort();
     },
 

@@ -50,7 +50,7 @@ export class FakeDatabase implements LocalDatabase {
   disconnectAndClearCalls = 0;
   /** Set to make the next disconnectAndClear reject, like an SDK failure. */
   failClear: Error | null = null;
-  /** Set to make the queue reads (getQueuedIds, watchQueuedIds) reject while set. */
+  /** Set to make the queue reads (getQueuedIds, watchQueuedIds, getQueueEntries) reject while set. */
   failReads: Error | null = null;
   /** Set to make `watch` throw on start while set. */
   failWatch: Error | null = null;
@@ -223,6 +223,19 @@ export class FakeDatabase implements LocalDatabase {
   async getQueuedIds(table: string): Promise<string[]> {
     if (this.failReads !== null) throw this.failReads;
     return this.queuedIds(table);
+  }
+
+  async getQueueEntries(): Promise<
+    { table: string; id: string; op: "PUT" | "PATCH" | "DELETE" }[]
+  > {
+    if (this.failReads !== null) throw this.failReads;
+    return this.all("SELECT tbl, row_id, op FROM ps_crud ORDER BY seq", []).map(
+      (r) => ({
+        table: String(r.tbl),
+        id: String(r.row_id),
+        op: r.op as "PUT" | "PATCH" | "DELETE",
+      }),
+    );
   }
 
   private deliver(w: Watcher): void {

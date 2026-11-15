@@ -67,6 +67,13 @@ export interface LocalDatabase {
     cb: (ids: string[]) => void,
     options?: WatchOptions,
   ): void;
+  /**
+   * Every entry of the upload queue, oldest first (`[]` when empty). Never read
+   * `ps_crud` with SQL: its columns differ per implementation.
+   */
+  getQueueEntries(): Promise<
+    { table: string; id: string; op: "PUT" | "PATCH" | "DELETE" }[]
+  >;
   status(): SyncStatusInfo;
   /** Returns the function that removes the listener. */
   onStatusChange(cb: (status: SyncStatusInfo) => void): () => void;

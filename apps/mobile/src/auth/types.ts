@@ -61,6 +61,7 @@ export type DataLayerPort = Pick<
   | "connect"
   | "clearLocalData"
   | "watchPendingCount"
+  | "watchOldestQueuedAt"
   | "failedUploads"
   | "newId"
   | "status"

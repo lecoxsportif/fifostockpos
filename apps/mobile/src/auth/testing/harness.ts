@@ -177,6 +177,7 @@ export interface Env {
     connect: jest.Mock;
     clearLocalData: jest.Mock;
     watchPendingCount: jest.Mock;
+    watchOldestQueuedAt: jest.Mock;
     failedUploads: { watch: jest.Mock };
     submissions: { watchMine: jest.Mock; retryFailedPhoto: jest.Mock };
     photoUploads: { watch: jest.Mock };
@@ -205,6 +206,10 @@ export function makeEnv(
     // Default: call back at once with 0 and hand back an unsubscribe function.
     watchPendingCount: jest.fn((cb: (n: number) => void) => {
       cb(0);
+      return jest.fn();
+    }),
+    watchOldestQueuedAt: jest.fn((cb: (at: string | null) => void) => {
+      cb(null);
       return jest.fn();
     }),
     failedUploads: {

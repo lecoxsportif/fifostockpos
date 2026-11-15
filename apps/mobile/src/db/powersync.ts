@@ -95,6 +95,16 @@ export function toLocalDatabase(db: PowerSyncDatabase): LocalDatabase {
       }
       return [...ids];
     },
+    async getQueueEntries() {
+      const batch = await db.getCrudBatch(QUEUE_READ_LIMIT);
+      if (batch === null) return [];
+      return batch.crud.map((entry) => ({
+        table: entry.table,
+        id: entry.id,
+        // UpdateType is a string enum ("PUT" | "PATCH" | "DELETE").
+        op: String(entry.op) as UploadEntry["op"],
+      }));
+    },
     watchQueuedIds(table, cb, options) {
       const signal = options?.signal;
       const push = () => {

@@ -12,6 +12,7 @@ describe("DataLayerPort", () => {
         () => undefined,
       )();
       port.status();
+      port.watchOldestQueuedAt((at: string | null) => void at)();
       // @ts-expect-error the port has no shifts.get
       void port.shifts.get;
       void port.sales.record({
