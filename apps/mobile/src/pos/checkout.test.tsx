@@ -25,6 +25,20 @@ jest.mock(
     require("../components/BarcodeScanner/testing/camera-mock").expoCameraMock,
 );
 
+// Test-only tap into the CartProvider the screens use: records the latest cart
+// handed to any useCart() caller, so a test can seed a line through the cart API.
+let mockLatestCart: import("./cart").Cart | null = null;
+jest.mock("./cart", () => {
+  const actual = jest.requireActual("./cart");
+  return {
+    ...actual,
+    useCart: () => {
+      const cart = actual.useCart();
+      mockLatestCart = cart;
+      return cart;
+    },
+  };
+});
 const NOW = "2026-11-14T10:00:00.000Z";
 const MAX = 9007199254740991;
 const iid = (n: number) =>
@@ -360,7 +374,18 @@ describe("B. lines, steppers and total", () => {
   it("B5: the maximum is 999: + is disabled, the text shows, 999 x 56000 is exact", async () => {
     await mount();
     await screen.findByLabelText(/^Rice,/);
-    for (let i = 0; i < 999; i++) await fireEvent.press(tileFor("Rice"));
+    // Quantity 998 through the cart API (1 to 998 is the cart's own logic, see
+    // cart.test.tsx), then one real press reaches 999.
+    await act(async () => {
+      mockLatestCart!.addItem({
+        id: iid(4),
+        name: "Rice",
+        unit: "1kg bag",
+        currentPrice: 56000,
+      });
+      mockLatestCart!.setQuantity(iid(4), 998);
+    });
+    await fireEvent.press(tileFor("Rice"));
     await openCart();
     expect(screen.getByText("Maximum 999 of one item")).toBeTruthy();
     expect(screen.getByLabelText("Quantity 999")).toBeTruthy();

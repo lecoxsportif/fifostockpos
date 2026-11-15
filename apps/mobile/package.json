@@ -5,7 +5,7 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
-    "test": "jest"
+    "test": "jest --maxWorkers=25%"
   },
   "dependencies": {
     "@fifostockpos/shared": "workspace:*",

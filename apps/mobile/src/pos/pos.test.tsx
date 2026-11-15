@@ -54,6 +54,20 @@ jest.mock("./ItemTile", () => {
 const tileCalls = () =>
   (ItemTileModule as unknown as { __calls: Record<string, unknown>[] }).__calls;
 
+// Test-only tap into the CartProvider the screens use: records the latest cart
+// handed to any useCart() caller, so a test can seed a line through the cart API.
+let mockLatestCart: import("./cart").Cart | null = null;
+jest.mock("./cart", () => {
+  const actual = jest.requireActual("./cart");
+  return {
+    ...actual,
+    useCart: () => {
+      const cart = actual.useCart();
+      mockLatestCart = cart;
+      return cart;
+    },
+  };
+});
 const NOW = "2026-11-14T10:00:00.000Z";
 
 beforeEach(() => {
@@ -528,7 +542,18 @@ describe("D. cart", () => {
     await mount({ seeds: [MILK] });
     const label = "Milk tin, 400g tin, GHS 12.50";
     await screen.findByLabelText(label);
-    for (let i = 0; i < 999; i++) await tap(label);
+    // Quantity 998 through the cart API (1 to 998 is the cart's own logic, see
+    // cart.test.tsx), then one real tap reaches 999.
+    await act(async () => {
+      mockLatestCart!.addItem({
+        id: id(MILK.n),
+        name: "Milk tin",
+        unit: "400g tin",
+        currentPrice: 1250,
+      });
+      mockLatestCart!.setQuantity(id(MILK.n), 998);
+    });
+    await tap(label);
     expect(screen.getByText("Cart: 999 items")).toBeTruthy();
     expect(screen.queryByText("Maximum 999 of one item")).toBeNull();
     await tap(label);
