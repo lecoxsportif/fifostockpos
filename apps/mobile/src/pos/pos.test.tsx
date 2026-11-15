@@ -126,6 +126,19 @@ const MILK: Seed = {
   price: 1250,
 };
 
+function seedOpenShift(db: FakeDatabase) {
+  db.applyServerRows("shifts", [
+    {
+      id: "30000000-0000-4000-8000-000000000001",
+      opened_at: NOW,
+      opening_float: 5000,
+      closed_at: null,
+      counted_cash: null,
+      created_at: NOW,
+    },
+  ]);
+}
+
 interface Ctx {
   env: Env;
   db: FakeDatabase;
@@ -145,6 +158,8 @@ async function mount(
     ) => DataLayerPort;
     noLayer?: boolean;
     keepLoading?: boolean;
+    /** Skip the open shift that is seeded by default. */
+    noShift?: boolean;
   } = {},
 ): Promise<Ctx> {
   const db = new FakeDatabase();
@@ -161,6 +176,7 @@ async function mount(
     newId: () => randomUUID(),
   });
   if (opts.seeds) seed(db, opts.seeds);
+  if (!opts.noShift) seedOpenShift(db);
   if (opts.offline) db.setStatus({ connected: false, lastSyncedAt: null });
   const rowsSeen: SellableItem[] = [];
   const port = opts.port
@@ -187,8 +203,11 @@ async function mount(
   setAuthServiceForTests(env.service);
   await renderRouter("./app", { initialUrl: "/pos" });
   await screen.findByText("POS home");
-  if (!opts.keepLoading)
-    await waitFor(() => expect(screen.queryByText("Loading items")).toBeNull());
+  await waitFor(() => {
+    expect(screen.queryByText("Loading shift")).toBeNull();
+    if (!opts.keepLoading)
+      expect(screen.queryByText("Loading items")).toBeNull();
+  });
   return { env, db, fetchSpy, layer, rowsSeen };
 }
 
@@ -203,11 +222,16 @@ const tileNames = () =>
   screen
     .getAllByRole("button")
     .map((b) => String(b.props.accessibilityLabel))
-    .filter((l) => !["Sign out", "Scan barcode", "Clear search"].includes(l))
+    .filter(
+      (l) =>
+        !["Sign out", "Scan barcode", "Clear search", "Close shift"].includes(
+          l,
+        ),
+    )
     .map((l) => l.split(", ")[0]!);
 const isTile = (n: { props: Record<string, unknown> }) =>
   n.props.accessibilityRole === "button" &&
-  !["Sign out", "Scan barcode", "Clear search"].includes(
+  !["Sign out", "Scan barcode", "Clear search", "Close shift"].includes(
     String(n.props.accessibilityLabel),
   );
 const handledLists = () =>
@@ -503,11 +527,12 @@ describe("D. cart", () => {
     expect(notice.props.accessibilityRole).toBe("alert");
   });
 
-  it("D3: works with no open shift (none exists)", async () => {
-    const { db } = await mount({ seeds: [MILK] });
-    expect(db.rows("shifts")).toEqual([]);
-    await tap("Milk tin, 400g tin, GHS 12.50");
-    expect(screen.getByText("Cart: 1 item")).toBeTruthy();
+  it("D3: with no open shift the gate shows and no tile exists", async () => {
+    const { db } = await mount({ seeds: [MILK], noShift: true });
+    expect(await screen.findByText("Open a shift")).toBeTruthy();
+    expect(screen.queryByLabelText("Milk tin, 400g tin, GHS 12.50")).toBeNull();
+    expect(screen.queryByLabelText("Search items")).toBeNull();
+    expect(screen.queryByText(/^Cart:/)).toBeNull();
     expect(db.rows("shifts")).toEqual([]);
   });
 
@@ -522,11 +547,19 @@ describe("D. cart", () => {
   });
 
   it("D5: signing out and signing in as cashier2 shows Cart: 0 items", async () => {
-    await mount({ seeds: [MILK] });
+    const { db } = await mount({ seeds: [MILK] });
     await tap("Milk tin, 400g tin, GHS 12.50");
     expect(screen.getByText("Cart: 1 item")).toBeTruthy();
+    // An open shift blocks sign-out (#34): it is closed (as if on the server) first.
+    await act(async () =>
+      db.applyServerRows("shifts", [
+        { ...db.rows("shifts")[0]!, closed_at: NOW, counted_cash: 5000 },
+      ]),
+    );
     await press("Sign out");
     await screen.findByLabelText("Email");
+    // The next cashier has an open shift of their own.
+    seedOpenShift(db);
     await fireEvent.changeText(
       screen.getByLabelText("Email"),
       ACCOUNTS.cashier2.email,

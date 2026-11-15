@@ -144,3 +144,70 @@ describe("#29 D: parseGhs with the subject total paid", () => {
     expect(parseGhs("0", "unit cost")).toEqual(parseGhs("0"));
   });
 });
+
+describe("parseGhs allowZero (#34)", () => {
+  it.each(["0", "0.00", ".0", "0."])(
+    "%j passes with allowZero and fails without",
+    (input) => {
+      expect(parseGhs(input, "opening float", { allowZero: true })).toEqual({
+        ok: true,
+        pesewas: 0,
+      });
+      expect(parseGhs(input)).toEqual({
+        ok: false,
+        error: "Unit cost must be more than 0",
+      });
+      expect(parseGhs(input, "unit cost", { allowZero: false })).toEqual(
+        parseGhs(input),
+      );
+    },
+  );
+  it.each([
+    "",
+    "12",
+    "12.5",
+    ".5",
+    "1.234",
+    "1,5",
+    "-5",
+    "abc",
+    ".",
+    "90071992547409.91",
+    "90071992547409.92",
+  ])("%j gives the same result with and without it", (input) => {
+    expect(parseGhs(input, "counted cash", { allowZero: true })).toEqual(
+      parseGhs(input, "counted cash"),
+    );
+  });
+  it("words the errors for the opening float and the counted cash", () => {
+    const o = { allowZero: true };
+    expect(parseGhs("", "opening float", o)).toEqual({
+      ok: false,
+      error: "Enter the opening float",
+    });
+    expect(parseGhs("x", "opening float", o)).toEqual({
+      ok: false,
+      error: "Enter the opening float as a number, for example 12.50",
+    });
+    expect(parseGhs("90071992547409.92", "opening float", o)).toEqual({
+      ok: false,
+      error: "Opening float is too large",
+    });
+    expect(parseGhs("", "counted cash", o)).toEqual({
+      ok: false,
+      error: "Enter the counted cash",
+    });
+    expect(parseGhs("x", "counted cash", o)).toEqual({
+      ok: false,
+      error: "Enter the counted cash as a number, for example 12.50",
+    });
+    expect(parseGhs("90071992547409.92", "counted cash", o)).toEqual({
+      ok: false,
+      error: "Counted cash is too large",
+    });
+    expect(parseGhs("0", "counted cash")).toEqual({
+      ok: false,
+      error: "Counted cash must be more than 0",
+    });
+  });
+});

@@ -12,3 +12,6 @@ Status: placeholder. Visual decisions (colors, type, components) are not yet mad
 - Admin screens need a connection. When offline, show a clear "you need an internet connection" message.
 - Hide routes and screens from roles that aren't allowed to use them.
 - The mobile Admin section and the Phase 2 web dashboard share the same navigation: Approvals, Items, Stock, Flags, Shifts, Reports, Users, Audit.
+- GHS is formatted only by `formatGhs` at display time and stored as integer pesewas; the shift screens (open float, counted cash) follow this.
+- Opening and closing a shift work fully offline: no connection is needed for either.
+- The close screen never shows the expected amount, a variance or any sales total. The only amount it shows is the cashier's own count, on the confirmation step.

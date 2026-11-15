@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { router } from "expo-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FlatList, StyleSheet, Text, TextInput, View } from "react-native";
 import { useAuthState, useDataLayer } from "../auth/provider";
 import { SignOutButton } from "../auth/SignOutButton";
@@ -7,6 +8,8 @@ import { BarcodeScanner } from "../components/BarcodeScanner";
 import type { SellableItem } from "../db/data-layer";
 import { MAX_LINE_QUANTITY, useCart } from "./cart";
 import { ItemTile, isUnavailable } from "./ItemTile";
+import { OpenShiftScreen } from "./OpenShiftScreen";
+import { useOpenShift } from "./shift";
 
 const FORMATS = ["ean-13", "ean-8", "upc-a", "upc-e", "code-128"] as const;
 
@@ -17,9 +20,38 @@ const LIMIT_NOTICE: Notice = {
   text: `Maximum ${MAX_LINE_QUANTITY} of one item`,
 };
 
+/** The frame of /pos: the gate while no shift is open, the grid while one is. */
 export function PosScreen() {
-  const layer = useDataLayer();
   const state = useAuthState();
+  const shift = useOpenShift();
+  const email = state.status === "signedIn" ? state.email : "";
+  const header = (
+    <View style={local.header}>
+      <Heading>POS home</Heading>
+      <Text style={styles.sub}>{`Signed in as ${email}`}</Text>
+      <SignOutButton />
+    </View>
+  );
+  if (shift.status === "unavailable")
+    return (
+      <View style={local.screen}>
+        {header}
+        <Alert>The till is not available. Sign out and sign in again.</Alert>
+      </View>
+    );
+  if (shift.status === "loading")
+    return (
+      <View style={local.screen}>
+        {header}
+        <Text style={styles.sub}>Loading shift</Text>
+      </View>
+    );
+  if (shift.status === "none") return <OpenShiftScreen header={header} />;
+  return <PosGrid header={header} />;
+}
+
+function PosGrid({ header }: { header: ReactNode }) {
+  const layer = useDataLayer();
   const cart = useCart();
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<SellableItem[] | null>(null);
@@ -45,23 +77,7 @@ export function PosScreen() {
     }
   }, [layer, search]);
 
-  const email = state.status === "signedIn" ? state.email : "";
-  const header = (
-    <View style={local.header}>
-      <Heading>POS home</Heading>
-      <Text style={styles.sub}>{`Signed in as ${email}`}</Text>
-      <SignOutButton />
-    </View>
-  );
-
-  if (!layer) {
-    return (
-      <View style={local.screen}>
-        {header}
-        <Alert>The till is not available. Sign out and sign in again.</Alert>
-      </View>
-    );
-  }
+  if (!layer) return null;
 
   const add = (item: SellableItem): "added" | "limit" =>
     cart.addItem({
@@ -109,6 +125,14 @@ export function PosScreen() {
   return (
     <View style={local.screen}>
       {header}
+      <View style={local.shiftBar}>
+        <Text style={styles.sub}>Shift open</Text>
+        <Button
+          title="Close shift"
+          secondary
+          onPress={() => router.navigate("/pos/close-shift")}
+        />
+      </View>
       <TextInput
         accessibilityLabel="Search items"
         placeholder="Search by name"
@@ -176,6 +200,7 @@ export function PosScreen() {
 const local = StyleSheet.create({
   screen: { flex: 1, padding: 12, gap: 8 },
   header: { gap: 4 },
+  shiftBar: { gap: 8 },
   bar: { gap: 8 },
   cell: { width: "50%", padding: 4 },
 });

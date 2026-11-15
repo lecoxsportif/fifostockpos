@@ -33,8 +33,15 @@ function errorsFor(subject: string) {
   };
 }
 
-/** `subject` only words the error texts, for example "total paid" (#29). */
-export function parseGhs(input: string, subject = "unit cost"): ParseGhsResult {
+/**
+ * `subject` only words the error texts, for example "total paid" (#29).
+ * `allowZero` accepts 0 (an empty drawer, #34); it is off by default.
+ */
+export function parseGhs(
+  input: string,
+  subject = "unit cost",
+  options: { allowZero?: boolean } = {},
+): ParseGhsResult {
   const errors = subject === "unit cost" ? GHS_ERRORS : errorsFor(subject);
   const text = input.trim();
   if (text === "") return fail(errors.empty);
@@ -47,7 +54,7 @@ export function parseGhs(input: string, subject = "unit cost"): ParseGhsResult {
   if (fraction.length > 2) return fail(errors.decimals);
   const total =
     BigInt(whole === "" ? "0" : whole) * 100n + BigInt(fraction.padEnd(2, "0"));
-  if (total === 0n) return fail(errors.zero);
+  if (total === 0n && options.allowZero !== true) return fail(errors.zero);
   if (total > MAX_BIG) return fail(errors.large);
   return { ok: true, pesewas: Number(total) };
 }

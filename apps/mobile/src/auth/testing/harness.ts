@@ -180,6 +180,7 @@ export interface Env {
     failedUploads: { watch: jest.Mock };
     submissions: { watchMine: jest.Mock; retryFailedPhoto: jest.Mock };
     photoUploads: { watch: jest.Mock };
+    shifts: { watchCurrent: jest.Mock; current: jest.Mock };
   };
   layerCreated: jest.Mock;
   service: AuthService;
@@ -224,6 +225,12 @@ export function makeEnv(
         cb([]);
         return jest.fn();
       }),
+    },
+    // Never answers: the cashier home stays on `Loading shift` with only Sign out,
+    // as the route tests of #24 expect (the gate has an Open shift button, #34).
+    shifts: {
+      watchCurrent: jest.fn(() => jest.fn()),
+      current: jest.fn(async () => null),
     },
   };
   const layerCreated = jest.fn();
