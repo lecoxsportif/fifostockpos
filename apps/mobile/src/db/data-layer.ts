@@ -633,7 +633,7 @@ export function createDataLayer(options: DataLayerOptions) {
   }
 
   const sales = {
-    /** One transaction: the sale, then its lines. Returns the sale id. */
+    /** One transaction: the sale, then its lines. Returns the sale id. Idempotent on the sale id. */
     async record(input: SaleInput): Promise<string> {
       const id = input.id ?? (await newId());
       const deviceTime = input.deviceTime ?? now();
@@ -651,6 +651,11 @@ export function createDataLayer(options: DataLayerOptions) {
       });
       await guardOwner();
       await db.writeTransaction(async (tx) => {
+        // A second PUT for a sale the server has is a permanent 23505, so a repeat writes nothing.
+        const existing = await tx.getAll("SELECT id FROM sales WHERE id = ?", [
+          sale.id,
+        ]);
+        if (existing.length > 0) return;
         await tx.execute(
           `INSERT INTO sales (id, cashier_id, shift_id, device_time, payment_method, payment_reference, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,

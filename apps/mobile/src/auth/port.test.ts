@@ -14,8 +14,16 @@ describe("DataLayerPort", () => {
       port.status();
       // @ts-expect-error the port has no shifts.get
       void port.shifts.get;
-      // @ts-expect-error the port has no sales
-      void port.sales;
+      void port.sales.record({
+        shiftId: "x",
+        paymentMethod: "cash",
+        lines: [],
+      });
+      void port.sales.get("x");
+      // @ts-expect-error the port has no sales.list
+      void port.sales.list;
+      // @ts-expect-error the port has no sales.listForShift
+      void port.sales.listForShift;
       // @ts-expect-error the port has no refunds
       void port.refunds;
       // @ts-expect-error the port has no items.priceState

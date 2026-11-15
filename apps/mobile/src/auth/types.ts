@@ -76,6 +76,7 @@ export type DataLayerPort = Pick<
     DataLayer["shifts"],
     "open" | "close" | "current" | "watchCurrent"
   >;
+  sales: Pick<DataLayer["sales"], "record" | "get">;
 };
 
 /** What is kept in secure storage under `fifostockpos.profile`. */

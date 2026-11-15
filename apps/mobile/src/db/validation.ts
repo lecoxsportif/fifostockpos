@@ -90,6 +90,8 @@ export function validateCloseShift(input: {
 // ---- Sales -----------------------------------------------------------------
 
 // TODO(#108): SaleSchema has no shiftId yet; #131 switches to the aligned schema.
+const MAX_SALE_TOTAL = BigInt(Number.MAX_SAFE_INTEGER);
+
 const SaleWithShiftSchema = SaleSchema.extend({ shiftId: UuidSchema });
 
 export interface SaleLineInput {
@@ -121,11 +123,16 @@ export function validateSale(input: {
     chargedUnitPrice: number;
   }[];
 }) {
-  return parse(SaleWithShiftSchema, {
+  // The shared schema rejects "" but not whitespace, and the database rejects both
+  // (sales_payment_reference_not_blank), so the blank rule is made here with one message.
+  const reference = orUndefined(input.paymentReference);
+  const blankReference =
+    typeof reference === "string" && reference.trim() === "";
+  const result = SaleWithShiftSchema.safeParse({
     id: input.id,
     shiftId: input.shiftId,
     paymentMethod: input.paymentMethod,
-    paymentReference: orUndefined(input.paymentReference),
+    paymentReference: blankReference ? undefined : reference,
     deviceTime: input.deviceTime,
     lines: input.lines.map((line) => ({
       id: line.id,
@@ -135,6 +142,36 @@ export function validateSale(input: {
       chargedUnitPrice: line.chargedUnitPrice,
     })),
   });
+  const issues: ValidationIssue[] = result.success
+    ? []
+    : [...result.error.issues];
+  if (blankReference) {
+    issues.push({
+      path: ["paymentReference"],
+      message: "payment reference must not be blank",
+    });
+  }
+  if (result.success) {
+    const ids = new Set<string>();
+    let duplicate = false;
+    let total = 0n;
+    for (const line of result.data.lines) {
+      if (ids.has(line.id)) duplicate = true;
+      ids.add(line.id);
+      total += BigInt(line.quantity) * BigInt(line.chargedUnitPrice);
+    }
+    if (duplicate) {
+      issues.push({ path: ["lines"], message: "duplicate line id" });
+    }
+    if (total > MAX_SALE_TOTAL) {
+      issues.push({
+        path: ["lines"],
+        message: `sale total is above ${MAX_SALE_TOTAL} pesewas`,
+      });
+    }
+  }
+  if (issues.length > 0 || !result.success) throw new ValidationError(issues);
+  return result.data;
 }
 
 // ---- Refunds ---------------------------------------------------------------

@@ -22,10 +22,17 @@ export async function ensureOwner(
 ): Promise<void> {
   const owner = await readOwner(db);
   if (owner === null) {
-    await db.execute("INSERT INTO local_meta (id, value) VALUES (?, ?)", [
-      OWNER_KEY,
-      userId,
-    ]);
+    try {
+      await db.execute("INSERT INTO local_meta (id, value) VALUES (?, ?)", [
+        OWNER_KEY,
+        userId,
+      ]);
+    } catch (error) {
+      // Two first writes started together both saw no owner (#152): the loser re-reads.
+      const winner = await readOwner(db);
+      if (winner === null) throw error;
+      if (winner !== userId) throw new DifferentUserError();
+    }
     return;
   }
   if (owner !== userId) throw new DifferentUserError();
