@@ -102,12 +102,17 @@ async function mount(
   const get = jest.fn((id: string) => layer.sales.get(id));
   const current = jest.fn(() => layer.shifts.current());
   const newId = jest.fn(() => layer.newId());
-  // The screens see only this: sales has exactly record and get.
+  // The screens see only this: sales has record, get and the two watches.
   const port = {
     ...layer,
     newId,
     shifts: { ...layer.shifts, current },
-    sales: { record, get },
+    sales: {
+      record,
+      get,
+      watchForShift: layer.sales.watchForShift,
+      watchDetail: layer.sales.watchDetail,
+    },
   } as unknown as DataLayerPort;
   const env = makeEnv({ dataLayer: port });
   seedStore(env.store, ACCOUNTS.cashier);
@@ -874,7 +879,12 @@ describe("D. Complete Sale", () => {
 describe("E. sales are final", () => {
   it("E1: the port has only record and get and no screen edits or deletes the sale", async () => {
     const t = await cartWith(null, [["Milk tin"]]);
-    expect(Object.keys(t.port.sales).sort()).toEqual(["get", "record"]);
+    expect(Object.keys(t.port.sales).sort()).toEqual([
+      "get",
+      "record",
+      "watchDetail",
+      "watchForShift",
+    ]);
     // @ts-expect-error the port has no list
     expect(t.port.sales.list).toBeUndefined();
     await fireEvent.press(radio("Cash"));

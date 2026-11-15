@@ -24,8 +24,25 @@ describe("DataLayerPort", () => {
       void port.sales.list;
       // @ts-expect-error the port has no sales.listForShift
       void port.sales.listForShift;
-      // @ts-expect-error the port has no refunds
-      void port.refunds;
+      port.sales.watchForShift(
+        "x",
+        () => undefined,
+        () => undefined,
+      )();
+      port.sales.watchDetail("x", () => undefined)();
+      void port.refunds.record({
+        saleLineId: "x",
+        quantity: 1,
+        reason: "r",
+        refundMethod: "cash",
+      });
+      void port.refunds.recordMany([
+        { saleLineId: "x", quantity: 1, reason: "r", refundMethod: "cash" },
+      ]);
+      // @ts-expect-error the port has no refunds.get
+      void port.refunds.get;
+      // @ts-expect-error the port has no refunds.listForSaleLine
+      void port.refunds.listForSaleLine;
       // @ts-expect-error the port has no items.priceState
       void port.items.priceState;
     };

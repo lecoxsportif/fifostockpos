@@ -182,6 +182,18 @@ const RefundWithTimeSchema = RefundSchema.extend({
   deviceTime: IsoTimestampSchema,
 });
 
+const MAX_REASON_LENGTH = 300;
+const MAX_REFUNDS_PER_CALL = 100;
+
+export interface RefundInput {
+  id?: string;
+  saleLineId: string;
+  quantity: number;
+  reason: string;
+  refundMethod: PaymentMethod;
+  deviceTime?: string;
+}
+
 export function validateRefund(input: {
   id: string;
   saleLineId: string;
@@ -190,14 +202,54 @@ export function validateRefund(input: {
   refundMethod: string;
   deviceTime: string;
 }) {
-  return parse(RefundWithTimeSchema, {
+  // The shared schema's reason text is not used: the blank and length rules are made here.
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const result = RefundWithTimeSchema.safeParse({
     id: input.id,
     saleLineId: input.saleLineId,
     quantity: input.quantity,
-    reason: input.reason,
+    reason: "x",
     paymentMethod: input.refundMethod,
     deviceTime: input.deviceTime,
   });
+  const issues: ValidationIssue[] = result.success
+    ? []
+    : [...result.error.issues];
+  if (reason === "") {
+    issues.push({ path: ["reason"], message: "reason must not be blank" });
+  } else if (reason.length > MAX_REASON_LENGTH) {
+    issues.push({ path: ["reason"], message: "reason is too long" });
+  }
+  if (issues.length > 0 || !result.success) throw new ValidationError(issues);
+  return { ...result.data, reason };
+}
+
+/** The array checks, then each input in order (the first bad one throws all its issues). */
+export function validateRefunds(
+  inputs: {
+    id: string;
+    saleLineId: string;
+    quantity: number;
+    reason: string;
+    refundMethod: string;
+    deviceTime: string;
+  }[],
+) {
+  if (inputs.length < 1 || inputs.length > MAX_REFUNDS_PER_CALL) {
+    throw new ValidationError([
+      { path: [], message: "give between 1 and 100 refunds" },
+    ]);
+  }
+  const ids = new Set<string>();
+  for (const input of inputs) {
+    if (ids.has(input.id)) {
+      throw new ValidationError([
+        { path: ["refunds"], message: "duplicate refund id" },
+      ]);
+    }
+    ids.add(input.id);
+  }
+  return inputs.map(validateRefund);
 }
 
 // ---- Purchase submissions --------------------------------------------------

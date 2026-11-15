@@ -2,6 +2,10 @@ export { createDataLayer, type DataLayer } from "./data-layer";
 export type {
   DataLayerOptions,
   MySubmissionRow,
+  SaleDetail,
+  SaleDetailLine,
+  SaleDetailRefund,
+  SaleListRow,
   SellableItem,
   Shift,
 } from "./data-layer";

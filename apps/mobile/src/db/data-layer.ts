@@ -1,4 +1,4 @@
-import { makolaUnitCost, type PaymentMethod } from "@fifostockpos/shared";
+import { makolaUnitCost } from "@fifostockpos/shared";
 import {
   createConnector,
   type FailedUploadRow,
@@ -31,10 +31,11 @@ import {
   validateCloseShift,
   validateNewItem,
   validateOpenShift,
-  validateRefund,
+  validateRefunds,
   validateSale,
   validateSubmission,
   type NewItemInput,
+  type RefundInput,
   type SaleInput,
   type SubmissionInput,
 } from "./validation";
@@ -149,6 +150,203 @@ const mapRefund = (r: Row): Refund => ({
   refundMethod: String(r.refund_method),
   deviceTime: String(r.device_time),
 });
+
+/** One row of the sales list of a shift. `totalPesewas` is null above 9007199254740991. */
+export interface SaleListRow {
+  id: string;
+  deviceTime: string;
+  paymentMethod: string;
+  lineCount: number;
+  totalPesewas: number | null;
+}
+export interface SaleDetailRefund {
+  id: string;
+  quantity: number;
+  reason: string;
+  refundMethod: string;
+  deviceTime: string;
+}
+export interface SaleDetailLine {
+  id: string;
+  itemId: string;
+  /** null when the item is not on this phone. */
+  itemName: string | null;
+  unit: string | null;
+  quantity: number;
+  chargedUnitPrice: number;
+  refundedQuantity: number;
+  refundableQuantity: number;
+  refunds: SaleDetailRefund[];
+}
+export interface SaleDetail {
+  id: string;
+  shiftId: string;
+  deviceTime: string;
+  paymentMethod: string;
+  lines: SaleDetailLine[];
+}
+
+/** Time order, as `shifts.current()` and `MY_SUBMISSIONS_SQL` use it. */
+const timeOrder = (column: string) =>
+  `replace(substr(${column}, 1, 19), 'T', ' ')`;
+
+// One SELECT each, so a sale is never seen without the lines of its transaction.
+const SALES_FOR_SHIFT_SQL = `SELECT s.id AS id, s.device_time AS device_time,
+    s.payment_method AS payment_method,
+    l.id AS line_id, l.quantity AS quantity, l.charged_unit_price AS price
+  FROM sales s LEFT JOIN sale_lines l ON l.sale_id = s.id
+  WHERE s.shift_id = ? AND s.cashier_id = ?
+  ORDER BY ${timeOrder("s.device_time")} DESC, s.id, l.rowid`;
+
+const SALE_DETAIL_SQL = `SELECT s.id AS id, s.shift_id AS shift_id, s.device_time AS device_time,
+    s.payment_method AS payment_method,
+    l.id AS line_id, l.item_id AS item_id, l.quantity AS quantity,
+    l.charged_unit_price AS price, i.name AS item_name, i.unit AS item_unit,
+    r.id AS refund_id, r.quantity AS refund_quantity, r.reason AS refund_reason,
+    r.refund_method AS refund_method, r.device_time AS refund_time
+  FROM sales s
+  LEFT JOIN sale_lines l ON l.sale_id = s.id
+  LEFT JOIN items i ON i.id = l.item_id
+  LEFT JOIN refunds r ON r.sale_line_id = l.id
+  WHERE s.id = ? AND s.cashier_id = ?
+  ORDER BY l.rowid, ${timeOrder("r.device_time")}, r.id`;
+
+/** Exact integer from a number or from the text the sync delivers; throws on anything else. */
+const big = (v: unknown): bigint => {
+  if (typeof v === "bigint") return v;
+  if (typeof v === "number" && Number.isInteger(v)) return BigInt(v);
+  if (typeof v === "string" && /^-?\d+$/.test(v.trim()))
+    return BigInt(v.trim());
+  throw new Error(`not an integer: ${String(v)}`);
+};
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+function mapSaleList(rows: Row[]): SaleListRow[] {
+  const out: SaleListRow[] = [];
+  const totals = new Map<string, bigint>();
+  const byId = new Map<string, SaleListRow>();
+  for (const r of rows) {
+    const id = String(r.id);
+    let row = byId.get(id);
+    if (row === undefined) {
+      row = {
+        id,
+        deviceTime: String(r.device_time),
+        paymentMethod: String(r.payment_method),
+        lineCount: 0,
+        totalPesewas: 0,
+      };
+      byId.set(id, row);
+      totals.set(id, 0n);
+      out.push(row);
+    }
+    if (r.line_id !== null && r.line_id !== undefined) {
+      row.lineCount += 1;
+      totals.set(id, totals.get(id)! + big(r.quantity) * big(r.price));
+    }
+  }
+  for (const row of out) {
+    const total = totals.get(row.id)!;
+    row.totalPesewas = total > MAX_SAFE ? null : Number(total);
+  }
+  return out;
+}
+
+function mapSaleDetail(rows: Row[]): SaleDetail | null {
+  const first = rows[0];
+  if (first === undefined) return null;
+  const lines: SaleDetailLine[] = [];
+  const sold = new Map<string, bigint>();
+  const refunded = new Map<string, bigint>();
+  const byId = new Map<string, SaleDetailLine>();
+  for (const r of rows) {
+    if (r.line_id === null || r.line_id === undefined) continue;
+    const lineId = String(r.line_id);
+    let line = byId.get(lineId);
+    if (line === undefined) {
+      line = {
+        id: lineId,
+        itemId: String(r.item_id),
+        itemName: strOrNull(r.item_name),
+        unit: strOrNull(r.item_unit),
+        quantity: Number(big(r.quantity)),
+        chargedUnitPrice: Number(big(r.price)),
+        refundedQuantity: 0,
+        refundableQuantity: 0,
+        refunds: [],
+      };
+      byId.set(lineId, line);
+      sold.set(lineId, big(r.quantity));
+      refunded.set(lineId, 0n);
+      lines.push(line);
+    }
+    if (r.refund_id !== null && r.refund_id !== undefined) {
+      const quantity = big(r.refund_quantity);
+      refunded.set(lineId, refunded.get(lineId)! + quantity);
+      line.refunds.push({
+        id: String(r.refund_id),
+        quantity: Number(quantity),
+        reason: String(r.refund_reason),
+        refundMethod: String(r.refund_method),
+        deviceTime: String(r.refund_time),
+      });
+    }
+  }
+  for (const line of lines) {
+    const done = refunded.get(line.id)!;
+    const left = sold.get(line.id)! - done;
+    line.refundedQuantity = Number(done);
+    line.refundableQuantity = Number(left < 0n ? 0n : left);
+  }
+  return {
+    id: String(first.id),
+    shiftId: String(first.shift_id),
+    deviceTime: String(first.device_time),
+    paymentMethod: String(first.payment_method),
+    lines,
+  };
+}
+
+/** A watch whose rows are mapped as a whole; a failed read or map goes to `onError`. */
+function watchMapped<T>(
+  db: LocalDatabase,
+  sql: string,
+  params: unknown[],
+  map: (rows: Row[]) => T,
+  cb: (value: T) => void,
+  onError?: (e: Error) => void,
+): () => void {
+  const controller = new AbortController();
+  const report = (e: unknown) => {
+    if (controller.signal.aborted) return;
+    onError?.(e instanceof Error ? e : new Error(String(e)));
+  };
+  try {
+    db.watch(
+      sql,
+      params,
+      {
+        onResult: (rows) => {
+          if (controller.signal.aborted) return;
+          let value: T;
+          try {
+            value = map(rows);
+          } catch (e) {
+            report(e);
+            return;
+          }
+          cb(value);
+        },
+        onError: report,
+      },
+      { signal: controller.signal },
+    );
+  } catch (error) {
+    controller.abort(); // nothing may be left running
+    throw error;
+  }
+  return () => controller.abort();
+}
 
 export interface Submission {
   id: string;
@@ -694,45 +892,113 @@ export function createDataLayer(options: DataLayerOptions) {
     async listForShift(shiftId: string): Promise<SaleRecord[]> {
       return readSales("WHERE shift_id = ?", [shiftId]);
     },
+    /** Live sales of one shift of the signed-in user, newest first. */
+    watchForShift(
+      shiftId: string,
+      cb: (rows: SaleListRow[]) => void,
+      onError?: (e: Error) => void,
+    ): () => void {
+      return watchMapped(
+        db,
+        SALES_FOR_SHIFT_SQL,
+        [shiftId, session.userId],
+        mapSaleList,
+        cb,
+        onError,
+      );
+    },
+    /** Live detail of one sale of the signed-in user, with refunded quantities; null if none. */
+    watchDetail(
+      saleId: string,
+      cb: (sale: SaleDetail | null) => void,
+      onError?: (e: Error) => void,
+    ): () => void {
+      return watchMapped(
+        db,
+        SALE_DETAIL_SQL,
+        [saleId, session.userId],
+        mapSaleDetail,
+        cb,
+        onError,
+      );
+    },
   };
 
   const refunds = {
-    async record(input: {
-      id?: string;
-      saleLineId: string;
-      quantity: number;
-      reason: string;
-      refundMethod: PaymentMethod;
-      deviceTime?: string;
-    }): Promise<string> {
-      const id = input.id ?? (await newId());
-      const deviceTime = input.deviceTime ?? now();
-      const refund = validateRefund({
-        id,
-        saleLineId: input.saleLineId,
-        quantity: input.quantity,
-        reason: input.reason,
-        refundMethod: input.refundMethod,
-        deviceTime,
-      });
+    /** `recordMany([input])`, returning its one id. */
+    async record(input: RefundInput): Promise<string> {
+      return (await refunds.recordMany([input]))[0]!;
+    },
+    /**
+     * One transaction for all inputs; any refusal rolls back every row. Idempotent on the
+     * refund id. The refundable quantity is counted from the local rows, unsent ones included.
+     */
+    async recordMany(inputs: RefundInput[]): Promise<string[]> {
+      const prepared = [];
+      for (const input of inputs ?? []) {
+        prepared.push({
+          id: input.id ?? (await newId()),
+          saleLineId: input.saleLineId,
+          quantity: input.quantity,
+          reason: input.reason,
+          refundMethod: input.refundMethod,
+          deviceTime: input.deviceTime ?? now(),
+        });
+      }
+      const valid = validateRefunds(prepared);
       await guardOwner();
       await db.writeTransaction(async (tx) => {
-        await tx.execute(
-          `INSERT INTO refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            refund.id,
-            refund.saleLineId,
-            refund.quantity,
-            refund.reason,
-            refund.paymentMethod,
-            session.userId,
-            refund.deviceTime,
-            deviceTime,
-          ],
-        );
+        for (const refund of valid) {
+          const existing = await tx.getAll(
+            "SELECT id FROM refunds WHERE id = ?",
+            [refund.id],
+          );
+          if (existing.length > 0) continue;
+          const line = await tx.getAll(
+            `SELECT sl.quantity AS quantity FROM sale_lines sl
+             JOIN sales s ON s.id = sl.sale_id
+             WHERE sl.id = ? AND s.cashier_id = ?`,
+            [refund.saleLineId, session.userId],
+          );
+          if (line.length === 0) {
+            throw new ValidationError([
+              {
+                path: ["saleLineId"],
+                message: "sale line not found on this phone",
+              },
+            ]);
+          }
+          const done = await tx.getAll(
+            "SELECT quantity FROM refunds WHERE sale_line_id = ?",
+            [refund.saleLineId],
+          );
+          let left = big(line[0]!.quantity);
+          for (const r of done) left -= big(r.quantity);
+          if (BigInt(refund.quantity) > left) {
+            throw new ValidationError([
+              {
+                path: ["quantity"],
+                message: "refund exceeds the quantity still refundable",
+              },
+            ]);
+          }
+          await tx.execute(
+            `INSERT INTO refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              refund.id,
+              refund.saleLineId,
+              refund.quantity,
+              refund.reason,
+              refund.paymentMethod,
+              session.userId,
+              refund.deviceTime,
+              refund.deviceTime,
+            ],
+          );
+        }
       });
-      return refund.id;
+      return valid.map((r) => r.id);
     },
     async get(id: string): Promise<Refund | null> {
       const row = await getOne("SELECT * FROM refunds WHERE id = ?", [id]);
