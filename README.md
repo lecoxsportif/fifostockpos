@@ -313,3 +313,12 @@ Code: `apps/mobile/src/sync/` (`SyncHeader`, `SyncDetailsScreen`, `useSyncSummar
 - `SYNC_STALE_AFTER_HOURS = 12`: `Waiting too long` shows when something is pending and the oldest has waited strictly more than that (a negative wait counts as 0), online or offline. `SYNC_TICK_MS = 30000` re-renders the relative times and the stale check, and the app coming back to the foreground does too.
 - Icons are `View`s (`sync-icon-online`, `sync-icon-offline`, `sync-icon-warning`) hidden from screen readers; the text carries the meaning.
 - The details list the failed uploads read-only (type, time, a fixed reason text, `Error code: X`); the payload and the server message are never shown. `Sync now` calls `syncNow()` of the data layer and shows its result.
+
+### Mobile Admin shell (#36)
+
+Code: `apps/mobile/src/admin/` (`api.ts` REST helper, `connection.tsx` provider, `AdminScreen.tsx` frame and placeholder, `AdminHome.tsx`, `badge.ts`, `entries.ts`, `constants.ts`, `testing/fake-api.ts`); routes under `app/(app)/(admin)/admin/`. Admin never uses the data layer or the local database.
+
+- Helper: `getAdminApi()` in `src/runtime.ts` (`setAdminApiForTests` installs a fake). `AdminApi = { request(method, path, { headers?, body? }), count(table, filter) }`; plain `fetch` with `apikey` (anon key) and `Authorization: Bearer <the user's token>`; 10 s timeout; one `session.refresh()` and retry on a 401; errors are `AdminApiError` with kind `offline`, `timeout`, `unauthorized`, `forbidden`, `server` or `bad_response`. `count` sends `HEAD` with `Prefer: count=exact` and reads `Content-Range`: `*/N` when empty, `<first>-<last>/N` with status 200 otherwise (checked on the local stack).
+- Offline means both badge requests threw or timed out (no NetInfo). Constants in `src/admin/constants.ts`: `ADMIN_REQUEST_TIMEOUT_MS = 10000`, `ADMIN_CHECK_INTERVAL_MS = 30000` (while online), `ADMIN_RETRY_MS = 5000` (while offline). A refresh also runs at mount, on home focus, when the app returns to the foreground and on `Try again`.
+- Badges: pending submissions on Approvals, open flags on Flags; nothing at 0, `N` to 99, `99+` from 100; a failed count shows no badge.
+- Routes: `/admin` (home list), `/admin/approvals`, `/admin/items`, `/admin/stock`, `/admin/flags`, `/admin/shifts`, `/admin/reports`, `/admin/users`, `/admin/audit`; all behind the Admin role guard.

@@ -20,7 +20,8 @@ import {
   setPermission,
 } from "../components/LiveCamera/testing/camera-mock";
 import { makeHarness, seedItems } from "../db/testing/harness";
-import { setAuthServiceForTests } from "../runtime";
+import { setAdminApiForTests, setAuthServiceForTests } from "../runtime";
+import { makeFakeAdminApi } from "../admin/testing/fake-api";
 import { controlLayer } from "./testing/mock-layer";
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -50,7 +51,11 @@ beforeEach(() => {
   resetCameraMock();
   setPermission("granted");
 });
-afterEach(() => setAuthServiceForTests(null));
+beforeEach(() => setAdminApiForTests(makeFakeAdminApi()));
+afterEach(() => {
+  setAuthServiceForTests(null);
+  setAdminApiForTests(null);
+});
 
 async function mount(env: Env, url: string) {
   setAuthServiceForTests(env.service);

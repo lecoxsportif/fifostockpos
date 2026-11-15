@@ -15,3 +15,5 @@ Status: placeholder. Visual decisions (colors, type, components) are not yet mad
 - GHS is formatted only by `formatGhs` at display time and stored as integer pesewas; the shift screens (open float, counted cash) follow this.
 - Opening and closing a shift work fully offline: no connection is needed for either.
 - The close screen never shows the expected amount, a variance or any sales total. The only amount it shows is the cashier's own count, on the confirmation step.
+- The mobile Admin home is a list of the eight entries (not tabs), each opening its own screen with a `Back` button.
+- Admin count badges show nothing at 0, the number up to 99 and `99+` from 100; a request that failed shows no badge at all, never an old number.

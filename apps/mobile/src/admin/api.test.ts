@@ -1,0 +1,298 @@
+import { AuthError } from "../auth";
+import { ACCOUNTS, makeEnv, seedStore } from "../auth/testing/harness";
+import {
+  AdminApiError,
+  createAdminApi,
+  type AdminApi,
+  type AdminFetch,
+  type RawResponse,
+} from "./api";
+import { ADMIN_REQUEST_TIMEOUT_MS } from "./constants";
+
+const URL_ = "https://proj.supabase.test";
+const ANON = "anon-key-123";
+
+const reply = (
+  status: number,
+  body = "",
+  headers: Record<string, string> = {},
+): RawResponse => ({
+  status,
+  headers: {
+    get: (n) =>
+      Object.entries(headers).find(
+        ([k]) => k.toLowerCase() === n.toLowerCase(),
+      )?.[1] ?? null,
+  },
+  text: async () => body,
+});
+
+function setup(
+  answers: Array<RawResponse | Error>,
+  over: { url?: string; tokens?: string[]; refresh?: () => Promise<void> } = {},
+) {
+  const calls: Array<Parameters<AdminFetch>> = [];
+  const fetch: AdminFetch = jest.fn(async (...args: Parameters<AdminFetch>) => {
+    calls.push(args);
+    const a = answers.shift();
+    if (!a) throw new Error("no answer queued");
+    if (a instanceof Error) throw a;
+    return a;
+  });
+  const tokens = over.tokens ?? ["tok-1", "tok-2"];
+  let t = 0;
+  const session = {
+    getAccessToken: jest.fn(async () => tokens[Math.min(t, tokens.length - 1)]),
+    refresh: jest.fn(
+      over.refresh ??
+        (async () => {
+          t += 1;
+        }),
+    ),
+  };
+  const api = createAdminApi({
+    supabaseUrl: over.url ?? URL_,
+    supabaseAnonKey: ANON,
+    session,
+    fetch,
+  });
+  return { api, calls, fetch, session };
+}
+
+const kindOf = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (e) {
+    return e instanceof AdminApiError ? e.kind : `other:${String(e)}`;
+  }
+  return "resolved";
+};
+
+describe("D1: count sends the exact request", () => {
+  it("HEAD with apikey, bearer and Prefer, no Range", async () => {
+    const { api, calls } = setup([reply(200, "", { "Content-Range": "*/0" })]);
+    await api.count("purchase_submissions", "status=eq.pending");
+    expect(calls).toHaveLength(1);
+    const [url, init] = calls[0];
+    expect(url).toBe(
+      `${URL_}/rest/v1/purchase_submissions?status=eq.pending&select=id`,
+    );
+    expect(init.method).toBe("HEAD");
+    expect(init.headers).toEqual({
+      apikey: ANON,
+      Authorization: "Bearer tok-1",
+      Prefer: "count=exact",
+    });
+    expect(init.headers).not.toHaveProperty("Range");
+  });
+});
+
+describe("D2: Content-Range parsing", () => {
+  it.each([
+    [200, "*/0", 0],
+    [200, "*/7", 7],
+    [206, "0-0/42", 42],
+    [200, "0-8/9", 9],
+    [200, "*/12345", 12345],
+  ])("status %i %s gives %i", async (status, range, n) => {
+    const { api } = setup([reply(status, "", { "Content-Range": range })]);
+    await expect(api.count("flags", "status=eq.open")).resolves.toBe(n);
+  });
+
+  it.each([["*/*"], ["*/abc"], ["*/-1"], ["0-1/"], ["garbage"]])(
+    "%s is bad_response",
+    async (range) => {
+      const { api } = setup([reply(200, "", { "Content-Range": range })]);
+      expect(await kindOf(api.count("flags", "x=1"))).toBe("bad_response");
+    },
+  );
+
+  it("a missing header is bad_response", async () => {
+    const { api } = setup([reply(200)]);
+    expect(await kindOf(api.count("flags", "x=1"))).toBe("bad_response");
+  });
+});
+
+describe("D3: URL and request", () => {
+  it("a trailing slash on the base URL does not double the slash", async () => {
+    const { api, calls } = setup([reply(200, "", { "Content-Range": "*/1" })], {
+      url: `${URL_}///`,
+    });
+    await api.count("flags", "status=eq.open");
+    expect(calls[0][0]).toBe(`${URL_}/rest/v1/flags?status=eq.open&select=id`);
+  });
+
+  it("GET and POST send the same auth headers, POST adds the JSON body", async () => {
+    const { api, calls } = setup([reply(200, "[]"), reply(201, "{}")]);
+    await api.request("GET", "items?select=id");
+    await api.request("POST", "rpc/do_it", { body: { a: 1 } });
+    const auth = { apikey: ANON, Authorization: "Bearer tok-1" };
+    expect(calls[0][1].headers).toEqual(auth);
+    expect(calls[0][1].body).toBeUndefined();
+    expect(calls[1][1].headers).toEqual({
+      ...auth,
+      "Content-Type": "application/json",
+    });
+    expect(calls[1][1].body).toBe('{"a":1}');
+    expect(calls[1][0]).toBe(`${URL_}/rest/v1/rpc/do_it`);
+  });
+
+  it("returns the status, headers and body of a 2xx answer", async () => {
+    const { api } = setup([reply(200, '[{"id":1}]', { "X-A": "b" })]);
+    const res = await api.request("GET", "items");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-a")).toBe("b");
+    expect(await res.text()).toBe('[{"id":1}]');
+  });
+});
+
+describe("D4: error mapping", () => {
+  it("a rejected fetch is offline", async () => {
+    const { api } = setup([new TypeError("Network request failed")]);
+    expect(await kindOf(api.request("GET", "x"))).toBe("offline");
+  });
+
+  it("no answer within the timeout is timeout, and the request is aborted", async () => {
+    jest.useFakeTimers();
+    try {
+      let aborted = false;
+      const fetch: AdminFetch = (_u, init) =>
+        new Promise((_, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          });
+        });
+      const api = createAdminApi({
+        supabaseUrl: URL_,
+        supabaseAnonKey: ANON,
+        session: { getAccessToken: async () => "t", refresh: async () => {} },
+        fetch,
+      });
+      const p = kindOf(api.count("flags", "x=1"));
+      await jest.advanceTimersByTimeAsync(ADMIN_REQUEST_TIMEOUT_MS - 1);
+      expect(aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(await p).toBe("timeout");
+      expect(aborted).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["403", reply(403, "{}"), "forbidden"],
+    [
+      "42501 body",
+      reply(400, '{"code":"42501","message":"secret"}'),
+      "forbidden",
+    ],
+    ["500", reply(500, "{}"), "server"],
+    ["502 non-JSON", reply(502, "<html>bad gateway</html>"), "server"],
+    ["404", reply(404, "{}"), "server"],
+  ])("%s", async (_n, answer, kind) => {
+    const { api } = setup([answer]);
+    expect(await kindOf(api.request("GET", "x"))).toBe(kind);
+  });
+});
+
+describe("D5: 401 refreshes once", () => {
+  it("refreshes, repeats with the new token and uses the second answer", async () => {
+    const { api, calls, session } = setup([
+      reply(401, "{}"),
+      reply(200, "", { "Content-Range": "*/3" }),
+    ]);
+    await expect(api.count("flags", "x=1")).resolves.toBe(3);
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1].headers.Authorization).toBe("Bearer tok-1");
+    expect(calls[1][1].headers.Authorization).toBe("Bearer tok-2");
+  });
+
+  it("a second 401 is unauthorized after exactly two requests and one refresh", async () => {
+    const { api, calls, session } = setup([reply(401), reply(401)]);
+    expect(await kindOf(api.request("GET", "x"))).toBe("unauthorized");
+    expect(calls).toHaveLength(2);
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a PGRST301 body is treated like a 401", async () => {
+    const { api, calls, session } = setup([
+      reply(400, '{"code":"PGRST301"}'),
+      reply(200, "ok"),
+    ]);
+    await api.request("GET", "x");
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("PGRST303 twice is unauthorized", async () => {
+    const { api } = setup([
+      reply(401, '{"code":"PGRST303"}'),
+      reply(401, '{"code":"PGRST303"}'),
+    ]);
+    expect(await kindOf(api.request("GET", "x"))).toBe("unauthorized");
+  });
+
+  it.each([
+    ["offline", new AuthError("offline"), "offline"],
+    ["timeout", new AuthError("timeout"), "timeout"],
+    ["session_ended", new AuthError("session_ended"), "unauthorized"],
+    ["Signed out", new Error("Signed out"), "unauthorized"],
+  ])(
+    "a refresh that throws %s gives %s with no third request",
+    async (_n, err, kind) => {
+      const { api, calls } = setup([reply(401), reply(200)], {
+        refresh: async () => {
+          throw err;
+        },
+      });
+      expect(await kindOf(api.request("GET", "x"))).toBe(kind);
+      expect(calls).toHaveLength(1);
+    },
+  );
+});
+
+describe("D6: single-flight through the real auth service", () => {
+  it("10 concurrent counts on an expired token cause one refreshSession", async () => {
+    const env = makeEnv();
+    seedStore(env.store, ACCOUNTS.admin, { tokens: { expiresAt: 1 } });
+    await env.service.start();
+    const fetch: AdminFetch = async () =>
+      reply(200, "", { "Content-Range": "*/1" });
+    const api: AdminApi = createAdminApi({
+      supabaseUrl: URL_,
+      supabaseAnonKey: ANON,
+      session: env.service.session,
+      fetch,
+    });
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => api.count("flags", "status=eq.open")),
+    );
+    expect(results).toEqual(Array(10).fill(1));
+    expect(env.client.refreshSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("D7: errors hold no secrets", () => {
+  it("no token, body or anon key in any error message", async () => {
+    const body = '{"code":"XX000","message":"leaked-body-text"}';
+    for (const answer of [
+      reply(500, body),
+      reply(403, body),
+      reply(401, body),
+    ]) {
+      const { api } = setup([answer, answer]);
+      let msg = "";
+      try {
+        await api.request("GET", "x");
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      expect(msg).not.toBe("");
+      expect(msg).not.toContain("leaked-body-text");
+      expect(msg).not.toContain("tok-");
+      expect(msg).not.toContain(ANON);
+    }
+  });
+});

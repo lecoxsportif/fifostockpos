@@ -17,7 +17,8 @@ import {
   resetCameraMock,
   setPermission,
 } from "../components/LiveCamera/testing/camera-mock";
-import { setAuthServiceForTests } from "../runtime";
+import { setAdminApiForTests, setAuthServiceForTests } from "../runtime";
+import { makeFakeAdminApi } from "../admin/testing/fake-api";
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 // #28: /intake/melchior is the scanner now, and #29: /intake/makola is the live
@@ -76,7 +77,11 @@ async function mountAs(
 const mountBuyer = (setup?: (env: Env) => void, url = "/intake") =>
   mountAs(ACCOUNTS.buyer, setup, url);
 
-afterEach(() => setAuthServiceForTests(null));
+beforeEach(() => setAdminApiForTests(makeFakeAdminApi()));
+afterEach(() => {
+  setAuthServiceForTests(null);
+  setAdminApiForTests(null);
+});
 
 const press = (name: string) =>
   fireEvent.press(screen.getByRole("button", { name }));

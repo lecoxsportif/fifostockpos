@@ -8,7 +8,8 @@ import {
 import { router } from "expo-router";
 import { AppState } from "react-native";
 import { PendingUploadsError } from "../db";
-import { setAuthServiceForTests } from "../runtime";
+import { setAdminApiForTests, setAuthServiceForTests } from "../runtime";
+import { makeFakeAdminApi } from "../admin/testing/fake-api";
 import { registerSignOutBlocker } from "./blockers";
 import { PROFILE_KEY, SESSION_KEY } from "./constants";
 import { MSG } from "./messages";
@@ -34,7 +35,11 @@ async function mountSignedIn(a: Account, url = "/") {
   return { env, view };
 }
 
-afterEach(() => setAuthServiceForTests(null));
+beforeEach(() => setAdminApiForTests(makeFakeAdminApi()));
+afterEach(() => {
+  setAuthServiceForTests(null);
+  setAdminApiForTests(null);
+});
 
 describe("B. sign-in screen", () => {
   const press = (name: string) =>

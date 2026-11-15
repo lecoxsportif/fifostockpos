@@ -1,4 +1,5 @@
 import type { AuthSession } from "./db";
+import { createAdminApi, type AdminApi } from "./admin/api";
 import { readConfig } from "./db/config";
 import {
   createAuthService,
@@ -35,4 +36,23 @@ function createDefaultService(): AuthService {
       return sdk.createPowerSyncDataLayer(session, config);
     },
   });
+}
+
+let adminApi: AdminApi | null = null;
+
+/** The one REST helper of the Admin screens (the user's own token, never the local database). */
+export function getAdminApi(): AdminApi {
+  if (!adminApi) {
+    const config = readConfig();
+    adminApi = createAdminApi({
+      supabaseUrl: config.supabaseUrl,
+      supabaseAnonKey: config.supabaseAnonKey,
+      session: getAuthService().session,
+    });
+  }
+  return adminApi;
+}
+
+export function setAdminApiForTests(next: AdminApi | null): void {
+  adminApi = next;
 }

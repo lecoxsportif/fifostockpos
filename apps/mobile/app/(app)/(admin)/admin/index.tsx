@@ -1,5 +1,3 @@
-import { HomePlaceholder } from "../../../../src/auth/HomePlaceholder";
+import { AdminHome } from "../../../../src/admin/AdminHome";
 
-export default function AdminHome() {
-  return <HomePlaceholder title="Admin home" />;
-}
+export default AdminHome;
