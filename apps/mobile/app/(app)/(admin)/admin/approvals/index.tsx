@@ -1,5 +1,3 @@
-import { AdminPlaceholder } from "../../../../../src/admin/AdminScreen";
+import { ApprovalsScreen } from "../../../../../src/admin/approvals/ApprovalsScreen";
 
-export default function ApprovalsScreen() {
-  return <AdminPlaceholder title="Approvals" />;
-}
+export default ApprovalsScreen;
