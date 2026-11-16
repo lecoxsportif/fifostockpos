@@ -241,6 +241,26 @@ describe("C. role guard", () => {
     },
   );
 
+  const itemRoutes = [
+    "/admin/items",
+    "/admin/items/new",
+    "/admin/items/5eed1000-0000-4000-8000-000000000001",
+  ];
+  const itemCells = wrong.flatMap(([n, a, home]) =>
+    itemRoutes.map((r) => [n, a, home, r] as const),
+  );
+
+  it.each(itemCells)(
+    "C1 (#38): %s opening %s ends on %s and the fake API sees no request",
+    async (_n, user, home, route) => {
+      await mount(user, route);
+      await advance(ADMIN_CHECK_INTERVAL_MS * 2);
+      expect(screen).toHavePathname(home);
+      expect(api.count).not.toHaveBeenCalled();
+      expect(api.request).not.toHaveBeenCalled();
+    },
+  );
+
   it("C1: a role the app does not know is No access", async () => {
     await mount(ACCOUNTS.admin, "/admin/flags", (env) => {
       env.client.profileOverride = { role: "superuser", active: true };

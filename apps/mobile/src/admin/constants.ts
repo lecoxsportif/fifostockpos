@@ -13,3 +13,9 @@ export const PHOTO_URL_TTL_S = 300;
 export const PHOTO_URL_REUSE_S = 240;
 /** Longest reject reason the screen accepts (the database has no limit). */
 export const REJECT_REASON_MAX = 500;
+/** Rows asked for by one page of the Admin item list. */
+export const ITEMS_PAGE_SIZE = 50;
+/** Longest search text the item list keeps. */
+export const ITEMS_SEARCH_MAX = 100;
+/** The item search is applied this long after the last keystroke. */
+export const ITEMS_SEARCH_DEBOUNCE_MS = 300;
