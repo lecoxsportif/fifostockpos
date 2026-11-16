@@ -296,3 +296,265 @@ describe("D7: errors hold no secrets", () => {
     }
   });
 });
+
+describe("E1: request() exposes status and code", () => {
+  const info = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (e) {
+      const err = e as AdminApiError;
+      return { kind: err.kind, status: err.status, code: err.code };
+    }
+    return "resolved";
+  };
+
+  it.each([
+    [400, '{"code":"22023","message":"reason is required"}', "server", "22023"],
+    [500, '{"code":"55000"}', "server", "55000"],
+    [500, '{"code":"P0002"}', "server", "P0002"],
+    [403, '{"code":"42501"}', "forbidden", "42501"],
+    [400, '{"code":"22P02"}', "server", "22P02"],
+    [404, '{"code":"PGRST202"}', "server", "PGRST202"],
+    [400, "not json", "server", undefined],
+    [400, '{"code":22023}', "server", undefined],
+    [400, "{}", "server", undefined],
+    [400, "", "server", undefined],
+  ])("HTTP %i %s", async (status, body, kind, code) => {
+    const { api } = setup([reply(status, body)]);
+    expect(await info(api.request("POST", "rpc/x"))).toEqual({
+      kind,
+      status,
+      code,
+    });
+  });
+
+  it("401 twice is unauthorized with status 401", async () => {
+    const { api } = setup([reply(401), reply(401)]);
+    expect(await info(api.request("GET", "x"))).toEqual({
+      kind: "unauthorized",
+      status: 401,
+      code: undefined,
+    });
+  });
+
+  it("offline has no status or code", async () => {
+    const { api } = setup([new TypeError("down")]);
+    expect(await info(api.request("GET", "x"))).toEqual({
+      kind: "offline",
+      status: undefined,
+      code: undefined,
+    });
+  });
+
+  it("the old constructor shapes still work", () => {
+    const e = new AdminApiError("server", "m");
+    expect([e.kind, e.message, e.status, e.code]).toEqual([
+      "server",
+      "m",
+      undefined,
+      undefined,
+    ]);
+    expect(new AdminApiError("offline").message).toBe(
+      "Admin request failed: offline",
+    );
+  });
+
+  it("a body with a bearer token, the anon key and a uuid stays out of message", async () => {
+    const uuid = "5eed2000-0000-4000-8000-000000000001";
+    const { api } = setup([
+      reply(400, `{"message":"Bearer abc123 ${ANON} ${uuid}"}`),
+    ]);
+    let msg = "";
+    try {
+      await api.request("GET", "x");
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+    expect(msg).not.toBe("");
+    for (const s of ["Bearer abc123", "abc123", ANON, uuid])
+      expect(msg).not.toContain(s);
+  });
+});
+
+describe("E2: signStoragePath", () => {
+  const SIGNED =
+    '{"signedURL":"/object/sign/purchase-photos/a/b.jpg?token=T.K.N"}';
+  const info = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (e) {
+      const err = e as AdminApiError;
+      return { kind: err.kind, status: err.status, code: err.code };
+    }
+    return "resolved";
+  };
+
+  it("sends the exact request and returns the absolute URL", async () => {
+    const { api, calls } = setup([reply(200, SIGNED)], { url: `${URL_}/` });
+    const url = await api.signStoragePath("purchase-photos", "a/b.jpg", 300);
+    expect(url).toBe(
+      `${URL_}/storage/v1/object/sign/purchase-photos/a/b.jpg?token=T.K.N`,
+    );
+    expect(calls).toHaveLength(1);
+    const [reqUrl, init] = calls[0];
+    expect(reqUrl).toBe(
+      `${URL_}/storage/v1/object/sign/purchase-photos/a/b.jpg`,
+    );
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({
+      apikey: ANON,
+      Authorization: "Bearer tok-1",
+      "Content-Type": "application/json",
+    });
+    expect(init.body).toBe('{"expiresIn":300}');
+  });
+
+  it("encodes each path segment in the request and again in the answer", async () => {
+    const { api, calls } = setup([
+      reply(
+        200,
+        '{"signedURL":"/object/sign/purchase-photos/5eed0000-probe/p y.jpg?token=a%20b+c"}',
+      ),
+    ]);
+    const url = await api.signStoragePath(
+      "purchase-photos",
+      "5eed0000-probe/p y.jpg",
+      60,
+    );
+    expect(calls[0][0]).toBe(
+      `${URL_}/storage/v1/object/sign/purchase-photos/5eed0000-probe/p%20y.jpg`,
+    );
+    expect(url).toBe(
+      `${URL_}/storage/v1/object/sign/purchase-photos/5eed0000-probe/p%20y.jpg?token=a%20b+c`,
+    );
+  });
+
+  it.each([
+    [
+      '{"statusCode":"404","error":"not_found","message":"Object not found","code":"NoSuchKey"}',
+      "404",
+    ],
+    ['{"statusCode":"400","code":"InvalidRequest"}', "400"],
+  ])("400 %s is server with the statusCode", async (body, code) => {
+    const { api, session } = setup([reply(400, body)]);
+    expect(
+      await info(api.signStoragePath("purchase-photos", "x.jpg", 60)),
+    ).toEqual({ kind: "server", status: 400, code });
+    expect(session.refresh).not.toHaveBeenCalled();
+  });
+
+  it("a non-string statusCode gives code undefined", async () => {
+    const { api } = setup([
+      reply(400, '{"statusCode":404,"code":"NoSuchKey"}'),
+    ]);
+    expect(await info(api.signStoragePath("b", "x", 60))).toEqual({
+      kind: "server",
+      status: 400,
+      code: undefined,
+    });
+  });
+
+  it.each([
+    ["HTTP 401", 401, "{}"],
+    ["statusCode 403", 400, '{"statusCode":"403","message":"exp"}'],
+    ["statusCode 401", 400, '{"statusCode":"401"}'],
+  ])(
+    "%s refreshes once and retries with the new token",
+    async (_n, st, body) => {
+      const { api, calls, session } = setup([
+        reply(st, body),
+        reply(200, SIGNED),
+      ]);
+      await expect(
+        api.signStoragePath("purchase-photos", "a/b.jpg", 60),
+      ).resolves.toBe(
+        `${URL_}/storage/v1/object/sign/purchase-photos/a/b.jpg?token=T.K.N`,
+      );
+      expect(session.refresh).toHaveBeenCalledTimes(1);
+      expect(calls[1][1].headers.Authorization).toBe("Bearer tok-2");
+    },
+  );
+
+  it("a second statusCode 403 is unauthorized after one refresh", async () => {
+    const b = '{"statusCode":"403"}';
+    const { api, calls, session } = setup([reply(400, b), reply(400, b)]);
+    expect(await info(api.signStoragePath("b", "x", 60))).toEqual({
+      kind: "unauthorized",
+      status: 400,
+      code: "403",
+    });
+    expect(calls).toHaveLength(2);
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["not json", "not json"],
+    ["no signedURL", "{}"],
+    ["signedURL not a string", '{"signedURL":5}'],
+    ["relative without slash", '{"signedURL":"object/sign/x?token=T"}'],
+    ["an empty body", ""],
+  ])("a 200 with %s is bad_response", async (_n, body) => {
+    const { api } = setup([reply(200, body)]);
+    expect(await kindOf(api.signStoragePath("b", "x", 60))).toBe(
+      "bad_response",
+    );
+  });
+
+  it("no answer within 10 s is timeout", async () => {
+    jest.useFakeTimers();
+    try {
+      const fetch: AdminFetch = (_u, init) =>
+        new Promise((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new Error("a")));
+        });
+      const api = createAdminApi({
+        supabaseUrl: URL_,
+        supabaseAnonKey: ANON,
+        session: { getAccessToken: async () => "t", refresh: async () => {} },
+        fetch,
+      });
+      const p = kindOf(api.signStoragePath("b", "x", 60));
+      await jest.advanceTimersByTimeAsync(ADMIN_REQUEST_TIMEOUT_MS);
+      expect(await p).toBe("timeout");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a fetch that throws is offline", async () => {
+    const { api } = setup([new TypeError("down")]);
+    expect(await info(api.signStoragePath("b", "x", 60))).toEqual({
+      kind: "offline",
+      status: undefined,
+      code: undefined,
+    });
+  });
+
+  it.each([0, 1.5, NaN, -1, Infinity])(
+    "expiresInSeconds %p throws a plain Error and sends nothing",
+    async (n) => {
+      const { api, fetch } = setup([reply(200, SIGNED)]);
+      const err = await api.signStoragePath("b", "x", n).catch((e) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(AdminApiError);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("nothing reaches the console", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map(
+      (m) => jest.spyOn(console, m).mockImplementation(() => {}),
+    );
+    try {
+      const { api } = setup([
+        reply(200, SIGNED),
+        reply(400, '{"statusCode":"404"}'),
+      ]);
+      await api.signStoragePath("b", "a/b.jpg", 60);
+      await api.signStoragePath("b", "a/b.jpg", 60).catch(() => {});
+      for (const s of spies) expect(s).not.toHaveBeenCalled();
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+});

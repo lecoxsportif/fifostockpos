@@ -13,10 +13,23 @@ export type AdminApiErrorKind =
 /** The message never holds a token, a response body or a key. */
 export class AdminApiError extends Error {
   readonly kind: AdminApiErrorKind;
-  constructor(kind: AdminApiErrorKind, message?: string) {
+  /** HTTP status of the answer; undefined when no answer arrived. */
+  readonly status: number | undefined;
+  /**
+   * `request()`: the body `code` (SQLSTATE or `PGRST...`). `signStoragePath`:
+   * the Storage body `statusCode`. Callers map by this, never by `status`.
+   */
+  readonly code: string | undefined;
+  constructor(
+    kind: AdminApiErrorKind,
+    message?: string,
+    detail: { status?: number; code?: string } = {},
+  ) {
     super(message ?? `Admin request failed: ${kind}`);
     this.name = "AdminApiError";
     this.kind = kind;
+    this.status = detail.status;
+    this.code = detail.code;
   }
 }
 
@@ -41,6 +54,16 @@ export interface AdminApi {
   ): Promise<AdminResponse>;
   /** Exact row count of `table` where `filter` (a PostgREST query string). */
   count(table: string, filter: string): Promise<number>;
+  /**
+   * Absolute, short-lived URL of a private Storage object (fetching it needs
+   * no auth header). Never log it. `expiresInSeconds` must be a whole number
+   * of at least 1, else a plain `Error` is thrown before any request.
+   */
+  signStoragePath(
+    bucket: string,
+    path: string,
+    expiresInSeconds: number,
+  ): Promise<string>;
 }
 
 export interface RawResponse {
@@ -66,11 +89,11 @@ export interface AdminApiOptions {
   fetch?: AdminFetch;
 }
 
-function codeOf(text: string): string | undefined {
+function fieldOf(text: string, field: string): string | undefined {
   try {
     const body: unknown = JSON.parse(text);
-    if (body && typeof body === "object" && "code" in body) {
-      const c = (body as { code: unknown }).code;
+    if (body && typeof body === "object" && field in body) {
+      const c = (body as Record<string, unknown>)[field];
       return typeof c === "string" ? c : undefined;
     }
   } catch {
@@ -78,6 +101,11 @@ function codeOf(text: string): string | undefined {
   }
   return undefined;
 }
+
+const codeOf = (text: string) => fieldOf(text, "code");
+
+const encodeSegments = (path: string) =>
+  path.split("/").map(encodeURIComponent).join("/");
 
 function fromAuthError(e: unknown): AdminApiError {
   if (e instanceof AuthError && e.kind === "offline")
@@ -90,7 +118,7 @@ function fromAuthError(e: unknown): AdminApiError {
   );
 }
 
-/** Plain `fetch` against PostgREST with the user's own token. Only file here that calls fetch. */
+/** Plain `fetch` against PostgREST and Storage with the user's own token. Only file here that calls fetch. */
 export function createAdminApi(opts: AdminApiOptions): AdminApi {
   const base = opts.supabaseUrl.replace(/\/+$/, "");
   const doFetch: AdminFetch =
@@ -107,7 +135,7 @@ export function createAdminApi(opts: AdminApiOptions): AdminApi {
   /** One attempt: the status, headers and body text, or offline / timeout. */
   async function attempt(
     method: string,
-    path: string,
+    url: string,
     bearer: string,
     o: AdminRequestOptions,
   ): Promise<{
@@ -133,7 +161,7 @@ export function createAdminApi(opts: AdminApiOptions): AdminApi {
     timedOut.catch(() => undefined);
     try {
       const res = await Promise.race([
-        doFetch(`${base}/rest/v1/${path}`, {
+        doFetch(url, {
           method,
           headers,
           body: o.body === undefined ? undefined : JSON.stringify(o.body),
@@ -151,45 +179,112 @@ export function createAdminApi(opts: AdminApiOptions): AdminApi {
     }
   }
 
-  const isAuthFailure = (status: number, text: string) => {
+  type Attempt = Awaited<ReturnType<typeof attempt>>;
+
+  const isRestAuthFailure = (status: number, text: string) => {
     if (status === 401) return true;
     if (status >= 200 && status < 300) return false;
     const code = codeOf(text);
     return code === "PGRST301" || code === "PGRST303";
   };
 
-  async function request(
+  /** Storage reports an expired or invalid token as statusCode "403" (or "401"). */
+  const isStorageAuthFailure = (status: number, text: string) => {
+    if (status === 401) return true;
+    if (status >= 200 && status < 300) return false;
+    const code = fieldOf(text, "statusCode");
+    return code === "403" || code === "401";
+  };
+
+  /** The shared flow: attempt, then one refresh and retry on an auth failure. */
+  async function send(
     method: string,
-    path: string,
-    o: AdminRequestOptions = {},
-  ): Promise<AdminResponse> {
-    let res = await attempt(method, path, await token(), o);
+    url: string,
+    o: AdminRequestOptions,
+    isAuthFailure: (status: number, text: string) => boolean,
+    codeField: string,
+  ): Promise<Attempt> {
+    let res = await attempt(method, url, await token(), o);
     if (isAuthFailure(res.status, res.text)) {
       try {
         await opts.session.refresh();
       } catch (e) {
         throw fromAuthError(e);
       }
-      res = await attempt(method, path, await token(), o);
+      res = await attempt(method, url, await token(), o);
       if (isAuthFailure(res.status, res.text))
-        throw new AdminApiError("unauthorized");
+        throw new AdminApiError("unauthorized", undefined, {
+          status: res.status,
+          code: fieldOf(res.text, codeField),
+        });
     }
-    if (
-      res.status === 403 ||
-      (res.status >= 400 && codeOf(res.text) === "42501")
-    )
-      throw new AdminApiError("forbidden");
+    return res;
+  }
+
+  async function request(
+    method: string,
+    path: string,
+    o: AdminRequestOptions = {},
+  ): Promise<AdminResponse> {
+    const res = await send(
+      method,
+      `${base}/rest/v1/${path}`,
+      o,
+      isRestAuthFailure,
+      "code",
+    );
+    const code = codeOf(res.text);
+    if (res.status === 403 || (res.status >= 400 && code === "42501"))
+      throw new AdminApiError("forbidden", undefined, {
+        status: res.status,
+        code,
+      });
     if (res.status < 200 || res.status >= 300)
       throw new AdminApiError(
         "server",
         `Admin request failed: HTTP ${res.status}`,
+        { status: res.status, code },
       );
     const { status, headers, text } = res;
     return { status, headers, text: async () => text };
   }
 
+  async function signStoragePath(
+    bucket: string,
+    path: string,
+    expiresInSeconds: number,
+  ): Promise<string> {
+    if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 1)
+      throw new Error("expiresInSeconds must be a whole number of at least 1");
+    const prefix = `${base}/storage/v1`;
+    const res = await send(
+      "POST",
+      `${prefix}/object/sign/${bucket}/${encodeSegments(path)}`,
+      { body: { expiresIn: expiresInSeconds } },
+      isStorageAuthFailure,
+      "statusCode",
+    );
+    if (res.status < 200 || res.status >= 300)
+      throw new AdminApiError(
+        "server",
+        `Admin request failed: HTTP ${res.status}`,
+        { status: res.status, code: fieldOf(res.text, "statusCode") },
+      );
+    const signed = fieldOf(res.text, "signedURL");
+    if (signed === undefined || !signed.startsWith("/"))
+      throw new AdminApiError("bad_response", undefined, {
+        status: res.status,
+      });
+    const q = signed.indexOf("?");
+    const rawPath = q === -1 ? signed : signed.slice(0, q);
+    const query = q === -1 ? "" : signed.slice(q);
+    // The server returns the path decoded; the query (the token) is untouched.
+    return `${prefix}${encodeSegments(rawPath)}${query}`;
+  }
+
   return {
     request,
+    signStoragePath,
     async count(table, filter) {
       const res = await request("HEAD", `${table}?${filter}&select=id`, {
         headers: { Prefer: "count=exact" },
