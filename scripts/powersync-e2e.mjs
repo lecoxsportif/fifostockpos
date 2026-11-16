@@ -199,6 +199,7 @@ const NEVER_PUBLISHED = [
   "refund_allocations",
   "flags",
   "purchase_photos",
+  "stock_adjustments",
 ];
 
 // ---- what each role may receive: tables and exact columns ----

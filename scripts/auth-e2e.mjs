@@ -389,6 +389,7 @@ describe("the inactive user cannot get data", () => {
     "flags",
     "refunds",
     "refund_allocations",
+    "stock_adjustments",
     "my_shifts",
     "admin_shifts",
     "item_prices",
@@ -438,6 +439,12 @@ describe("the inactive user cannot get data", () => {
       reject_submission: { submission_id: id, reason: "no" },
       resolve_flag: { flag_id: id, note: "no" },
       recalculate_shift: { shift_id: id },
+      adjust_stock: {
+        batch_id: id,
+        quantity_change: -1,
+        category: "damaged",
+        reason: "no",
+      },
       close_shift: { shift_id: id, counted_cash: 0 },
       admin_profit_report: {
         period: "day",

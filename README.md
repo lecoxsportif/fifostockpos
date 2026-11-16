@@ -203,7 +203,7 @@ Files: `powersync/docker-compose.yml`, `powersync/config.yaml` (service), `power
 
 - Cashier receives active `items`, `item_price_state` (price and stock state, no cost) for active items, and their own `shifts` (the six `my_shifts` columns only, never the expected cash or variance), `sales`, `sale_lines` and `refunds`. A sale line may point at an item that is now inactive and so not on the phone; screens must cope.
 - Buyer receives every `items` row (inactive too, for the barcode clash check) without price, and their own `purchase_submissions`.
-- Never published: `inventory_batches`, `sale_line_allocations`, `sale_line_shortfalls`, `refund_allocations`, `flags`, `purchase_photos`. `pnpm test:powersync` fails when a table exists that is in neither list.
+- Never published: `inventory_batches`, `sale_line_allocations`, `sale_line_shortfalls`, `refund_allocations`, `flags`, `purchase_photos`, `stock_adjustments`. `pnpm test:powersync` fails when a table exists that is in neither list.
 
 How long a deactivated user keeps data: on a fresh connection, none (within milliseconds of the change on a local stack). On an already open stream the service sends a checkpoint that removes the data right after the profile change (observed by `pnpm test:powersync`). If that ever stopped holding, the limit would be the token lifetime, at most one hour. #44 revokes sessions so no new token is issued. An offline phone keeps its local copy until it next connects or the app signs out; remote wipe is #77.
 
