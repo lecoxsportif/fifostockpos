@@ -19,3 +19,9 @@ export const ITEMS_PAGE_SIZE = 50;
 export const ITEMS_SEARCH_MAX = 100;
 /** The item search is applied this long after the last keystroke. */
 export const ITEMS_SEARCH_DEBOUNCE_MS = 300;
+/** Longest reason the stock adjustment form accepts (the database allows the same). */
+export const ADJUST_REASON_MAX = 500;
+/** Depleted batches asked for per page of the batches screen. */
+export const DEPLETED_PAGE_SIZE = 20;
+/** Live (queued and active) batches asked for by the batches screen, no paging. */
+export const LIVE_BATCH_CAP = 200;

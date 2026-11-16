@@ -350,6 +350,12 @@ export function ItemEditor({
       <Button title="Cancel" secondary disabled={!idle} onPress={leave} />
       {stored ? (
         <View style={styles.gap}>
+          <Button
+            title="Stock and batches"
+            secondary
+            disabled={!idle}
+            onPress={() => router.push(`/admin/stock/${stored.id}` as never)}
+          />
           {actionError
             ? actionError.map((m) => <Alert key={m}>{m}</Alert>)
             : null}
