@@ -515,9 +515,9 @@ describe("D. Share", () => {
 // ---- Loading, errors, connection ------------------------------------------------
 
 describe.each([
-  ["alerts", mountAlerts, "/admin/stock/alerts"],
-  ["shopping list", mountShopping, "/admin/stock/shopping-list"],
-] as const)("E. %s load, errors and refresh", (_name, mountIt, _url) => {
+  ["alerts", mountAlerts],
+  ["shopping list", mountShopping],
+] as const)("E. %s load, errors and refresh", (_name, mountIt) => {
   const rowsOf = (which: "alerts" | "shopping", n: number) => {
     if (which === "alerts")
       server.alerts = [alertRow(1, n, 99, { name: "Rice" })];
