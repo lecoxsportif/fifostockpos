@@ -32,7 +32,7 @@ const isConnectionError = (e: unknown) =>
   e instanceof AdminApiError && (e.kind === "offline" || e.kind === "timeout");
 
 /** A choice that is marked by words (a tick and bold text) as well as by colour. */
-function Choice({
+export function Choice({
   label,
   selected,
   onPress,

@@ -1,5 +1,3 @@
-import { AdminPlaceholder } from "../../../../../src/admin/AdminScreen";
+import { ReportsScreen } from "../../../../../src/admin/reports/ReportsScreen";
 
-export default function ReportsScreen() {
-  return <AdminPlaceholder title="Reports" />;
-}
+export default ReportsScreen;

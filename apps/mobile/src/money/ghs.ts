@@ -59,10 +59,12 @@ export function parseGhs(
   return { ok: true, pesewas: Number(total) };
 }
 
-/** `1250` becomes `GHS 12.50`: two decimals, no thousands separators. */
+/** `1250` becomes `GHS 12.50`, `-5` becomes `-GHS 0.05`: two decimals, no thousands separators. */
 export function formatGhs(pesewas: number): string {
   const value = BigInt(pesewas);
-  const whole = value / 100n;
-  const fraction = (value % 100n).toString().padStart(2, "0");
-  return `GHS ${whole}.${fraction}`;
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const whole = abs / 100n;
+  const fraction = (abs % 100n).toString().padStart(2, "0");
+  return `${negative ? "-" : ""}GHS ${whole}.${fraction}`;
 }
