@@ -25,3 +25,9 @@ export const ADJUST_REASON_MAX = 500;
 export const DEPLETED_PAGE_SIZE = 20;
 /** Live (queued and active) batches asked for by the batches screen, no paging. */
 export const LIVE_BATCH_CAP = 200;
+/** Rows asked for per page of the flags inbox (Open and History each). */
+export const FLAGS_PAGE_SIZE = 20;
+/** Next Open-flags refresh after the previous one finished (polling, not Realtime: #165). */
+export const FLAGS_POLL_MS = 10_000;
+/** Longest resolution note the screen accepts (same limit as a reject reason). */
+export const FLAG_NOTE_MAX = 500;

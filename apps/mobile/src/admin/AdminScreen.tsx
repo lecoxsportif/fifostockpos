@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import type { ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SignOutButton } from "../auth/SignOutButton";
 import { Alert, Button, Heading } from "../auth/ui";
 import { useAdminConnection } from "./connection";
@@ -20,18 +20,27 @@ export function AdminScreen({
   title,
   home,
   children,
+  onRefresh,
 }: {
   title: string;
   home?: boolean;
   children?: ReactNode;
+  /** Pull-to-refresh for a screen that has a list; not offered while offline. */
+  onRefresh?: () => void;
 }) {
   const { status, refreshing, refresh } = useAdminConnection();
   const offline = status === "offline";
   return (
     <ScrollView
+      testID="admin-scroll"
       style={{ flex: 1 }}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={
+        onRefresh && !offline ? (
+          <RefreshControl refreshing={false} onRefresh={onRefresh} />
+        ) : undefined
+      }
     >
       <Heading>{title}</Heading>
       {offline ? (

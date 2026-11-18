@@ -1,5 +1,3 @@
-import { AdminPlaceholder } from "../../../../../src/admin/AdminScreen";
+import { FlagsScreen } from "../../../../../src/admin/flags/FlagsScreen";
 
-export default function FlagsScreen() {
-  return <AdminPlaceholder title="Flags" />;
-}
+export default FlagsScreen;
