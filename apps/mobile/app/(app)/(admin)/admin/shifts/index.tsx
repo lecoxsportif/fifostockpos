@@ -1,5 +1,3 @@
-import { AdminPlaceholder } from "../../../../../src/admin/AdminScreen";
+import { ShiftsScreen } from "../../../../../src/admin/shifts/ShiftsScreen";
 
-export default function ShiftsScreen() {
-  return <AdminPlaceholder title="Shifts" />;
-}
+export default ShiftsScreen;

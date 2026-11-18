@@ -31,3 +31,7 @@ export const FLAGS_PAGE_SIZE = 20;
 export const FLAGS_POLL_MS = 10_000;
 /** Longest resolution note the screen accepts (same limit as a reject reason). */
 export const FLAG_NOTE_MAX = 500;
+/** Rows asked for per page of the Admin shifts list. */
+export const SHIFTS_PAGE_SIZE = 20;
+/** Sales (and refunds) asked for per page of the Admin shift detail. */
+export const SHIFT_DETAIL_PAGE_SIZE = 50;
