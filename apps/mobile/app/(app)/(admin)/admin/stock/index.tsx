@@ -1,5 +1,3 @@
-import { AdminPlaceholder } from "../../../../../src/admin/AdminScreen";
+import { StockHome } from "../../../../../src/admin/stock/StockHome";
 
-export default function StockScreen() {
-  return <AdminPlaceholder title="Stock" />;
-}
+export default StockHome;

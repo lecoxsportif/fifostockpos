@@ -437,7 +437,7 @@ describe("A. route, frame and entry", () => {
     ).toBe(true);
   });
 
-  it("A1: /admin/stock stays the placeholder of the Stock entry", async () => {
+  it("A1: /admin/stock is the Stock home (task 42), not a batches screen", async () => {
     await mount(ACCOUNTS.admin, "/admin/stock");
     expect(screen.getByRole("header", { name: "Stock" })).toBeTruthy();
     expect(screen.queryByText("Refresh")).toBeNull();
