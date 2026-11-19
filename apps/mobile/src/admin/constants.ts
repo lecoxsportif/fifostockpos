@@ -37,3 +37,5 @@ export const SHIFTS_PAGE_SIZE = 20;
 export const SHIFT_DETAIL_PAGE_SIZE = 50;
 /** Shortest password the Admin may set; the same as `minimum_password_length` in supabase/config.toml. */
 export const MIN_PASSWORD_LENGTH = 8;
+/** Rows asked for per page of the Admin audit list. */
+export const AUDIT_PAGE_SIZE = 50;

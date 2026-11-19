@@ -137,16 +137,16 @@ describe("B. Admin home and navigation", () => {
   );
 
   it("B3: the placeholder holds only the title and Back", async () => {
-    await render(<AdminPlaceholder title="Audit" />);
+    await render(<AdminPlaceholder title="Section" />);
     expect(screen.getAllByText(/./).map((t) => t.props.children)).toEqual([
-      "Audit",
+      "Section",
       "Back",
     ]);
     expect(
       screen.getAllByRole("button").map((b) => b.props.accessibilityLabel),
     ).toEqual(["Back"]);
     expect(screen.queryAllByRole("link")).toHaveLength(0);
-    expect(screen.getByRole("header", { name: "Audit" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Section" })).toBeTruthy();
   });
 
   it("B4: a cold-start deep link shows Flags and Back ends on /admin", async () => {

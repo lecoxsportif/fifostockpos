@@ -1,5 +1,3 @@
-import { AdminPlaceholder } from "../../../../../src/admin/AdminScreen";
+import { AuditScreen } from "../../../../../src/admin/audit/AuditScreen";
 
-export default function AuditScreen() {
-  return <AdminPlaceholder title="Audit" />;
-}
+export default AuditScreen;
