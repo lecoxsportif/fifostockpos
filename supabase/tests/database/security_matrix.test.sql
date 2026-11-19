@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2256);
+select plan(2395);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -143,6 +143,12 @@ from owners;
 insert into public.stock_adjustments (id, batch_id, quantity_change, category, reason, adjusted_by)
 values ('ad100000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', -1,
   'damaged', 'fixture', '00000000-0000-0000-0000-0000000000a1');
+
+-- One audit entry by the Admin a1 (direct insert as postgres), so "0 rows" proves hiding.
+insert into public.audit_log (id, actor_id, action, target_type, target_id, before, after)
+values ('a0d17000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1',
+  'flag_resolved', 'flag', 'f1a90000-0000-0000-0000-000000000001',
+  '{"status":"open"}', '{"status":"resolved","resolution_note":"fixture"}');
 
 -- ---------------------------------------------------------------------------------------
 -- Principals. category picks the column of the matrix. u is the caller's own id as a SQL
@@ -365,6 +371,17 @@ select pg_temp.s('stock_adjustments', 'update', 'update public.stock_adjustments
 select pg_temp.s('stock_adjustments', 'delete', 'delete from public.stock_adjustments', null,
   'P', 'P', 'P', 'P', 'P', 'ERR:23000:stock_adjustments is append-only');
 
+-- audit_log (#45): only an active Admin reads; service_role may insert directly; append-only.
+select pg_temp.s('audit_log', 'select', 'select * from public.audit_log', 1,
+  'ok:1', 'ok:0', 'ok:0', 'ok:0', 'P', 'ok:1');
+select pg_temp.s('audit_log', 'insert',
+  $q$insert into public.audit_log (actor_id, action, target_type, target_id, before, after) values ({u}, 'flag_resolved', 'flag', gen_random_uuid(), null, '{}')$q$, null,
+  'P', 'P', 'P', 'P', 'P', 'ok:1');
+select pg_temp.s('audit_log', 'update', 'update public.audit_log set id = id', null,
+  'P', 'P', 'P', 'P', 'P', 'ERR:23000:audit_log is append-only');
+select pg_temp.s('audit_log', 'delete', 'delete from public.audit_log', null,
+  'P', 'P', 'P', 'P', 'P', 'ERR:23000:audit_log is append-only');
+
 -- refund_allocations
 select pg_temp.s('refund_allocations', 'select', 'select * from public.refund_allocations', 8,
   'ok:8', 'ok:0', 'ok:0', 'ok:0', 'P', 'ok:8');
@@ -442,6 +459,17 @@ select pg_temp.s('admin_shifts', 'update', 'update public.admin_shifts set openi
 select pg_temp.s('admin_shifts', 'delete', 'delete from public.admin_shifts', null,
   'PV', 'PV', 'PV', 'PV', 'PV', null);
 
+-- admin_audit_log (#45): the Admin check is inside the view; the owner and service_role have no
+-- Admin identity, so they read 0 rows.
+select pg_temp.s('admin_audit_log', 'select', 'select * from public.admin_audit_log', 1,
+  'ok:1', 'ok:0', 'ok:0', 'ok:0', 'PV', 'ok:0');
+select pg_temp.s('admin_audit_log', 'insert', 'insert into public.admin_audit_log (id) values (gen_random_uuid())', null,
+  'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', null);
+select pg_temp.s('admin_audit_log', 'update', $q$update public.admin_audit_log set action = 'flag_resolved'$q$, null,
+  'ERR:55000:cannot update view "admin_audit_log"', 'ERR:55000:cannot update view "admin_audit_log"', 'ERR:55000:cannot update view "admin_audit_log"', 'ERR:55000:cannot update view "admin_audit_log"', 'ERR:55000:cannot update view "admin_audit_log"', null);
+select pg_temp.s('admin_audit_log', 'delete', 'delete from public.admin_audit_log', null,
+  'ERR:55000:cannot delete from view "admin_audit_log"', 'ERR:55000:cannot delete from view "admin_audit_log"', 'ERR:55000:cannot delete from view "admin_audit_log"', 'ERR:55000:cannot delete from view "admin_audit_log"', 'ERR:55000:cannot delete from view "admin_audit_log"', null);
+
 -- Price and stock views (#17). The fixtures have two active items; the sale fixtures leave
 -- Sardines at stock 0 (d1 sells 10 of 5), so it is the one low item and needs all 20.
 select pg_temp.s('item_prices', 'select', 'select * from public.item_prices', 2,
@@ -469,16 +497,17 @@ select pg_temp.s('admin_shopping_list', 'update', $q$update public.admin_shoppin
 select pg_temp.s('admin_shopping_list', 'delete', 'delete from public.admin_shopping_list', null,
   'PV', 'PV', 'PV', 'PV', 'PV', null);
 
--- TRUNCATE, with and without cascade, on all 15 tables: P for everyone but the owner and
+-- TRUNCATE, with and without cascade, on all 16 tables: P for everyone but the owner and
 -- service_role. The append-only tables also stop those two (statement triggers, 23000).
 select pg_temp.s(t, 'truncate' || x,
   'truncate public.' || t || x, null, 'P', 'P', 'P', 'P', 'P',
-  case when x = ' cascade' and t in ('sales', 'sale_lines', 'sale_line_allocations',
+  case when t = 'audit_log' or x = ' cascade' and t in ('sales', 'sale_lines', 'sale_line_allocations',
     'sale_line_shortfalls', 'flags', 'refunds', 'refund_allocations', 'shifts', 'purchase_photos', 'stock_adjustments')
     then 'ERR:23000:' || t || ' is append-only' end)
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
-  'refund_allocations', 'shifts', 'purchase_photos', 'item_price_state', 'stock_adjustments']) t, unnest(array['', ' cascade']) x;
+  'refund_allocations', 'shifts', 'purchase_photos', 'item_price_state', 'stock_adjustments',
+  'audit_log']) t, unnest(array['', ' cascade']) x;
 
 -- Exceptions to the column rule: the profiles row of a user with no profile or no sub does
 -- not exist, so "own" is 0 rows for them.
@@ -524,7 +553,7 @@ insert into m_funcs values
   ('item_price_state_refresh', false, false), ('item_price_state_sync', false, false),
   ('adjust_stock', false, true), ('inventory_batches_set_active', false, false),
   ('admin_assign_new_user', false, false), ('admin_set_user_role', false, false),
-  ('admin_set_user_active', false, false);
+  ('admin_set_user_active', false, false), ('audit_write', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
 -- function itself before any id lookup, so an unknown id still gives 42501 and not P0002.
@@ -686,6 +715,12 @@ select pg_temp.f('admin_set_user_active', 'execute',
   $q$select public.admin_set_user_active('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000d1', false)$q$,
   'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 
+-- Audit log (#45). audit_write: nobody but the owner, service_role included.
+select pg_temp.f('audit_write', 'execute',
+  $q$select public.audit_write('00000000-0000-0000-0000-0000000000a1', 'flag_resolved', 'flag', gen_random_uuid(), null, '{}')$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
+insert into ovr values ('audit_write', 'execute', 'service_role', 'PF');
+
 -- Rebuild the cells now that the function rows exist (the first build above is replaced).
 drop table cells;
 create temp table cells as
@@ -719,8 +754,9 @@ insert into m_rels values
   ('profiles', 'r'), ('items', 'r'), ('purchase_submissions', 'r'), ('inventory_batches', 'r'),
   ('sales', 'r'), ('sale_lines', 'r'), ('sale_line_allocations', 'r'),
   ('sale_line_shortfalls', 'r'), ('flags', 'r'), ('refunds', 'r'), ('refund_allocations', 'r'),
-  ('shifts', 'r'), ('purchase_photos', 'r'), ('item_price_state', 'r'), ('stock_adjustments', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
-  ('item_prices', 'v'), ('admin_low_stock', 'v'), ('admin_shopping_list', 'v');
+  ('shifts', 'r'), ('purchase_photos', 'r'), ('item_price_state', 'r'), ('stock_adjustments', 'r'), ('audit_log', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
+  ('item_prices', 'v'), ('admin_low_stock', 'v'), ('admin_shopping_list', 'v'),
+  ('admin_audit_log', 'v');
 
 -- (object, grantee, privilege, column); column null = table-level. anon, public: none.
 create temp table m_grants (obj text, grantee text, priv text, col text);
@@ -728,8 +764,8 @@ insert into m_grants
 select t, 'authenticated', 'SELECT', null
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
-  'refund_allocations', 'stock_adjustments', 'my_shifts', 'admin_shifts', 'item_prices',
-  'admin_low_stock', 'admin_shopping_list']) t;
+  'refund_allocations', 'stock_adjustments', 'audit_log', 'my_shifts', 'admin_shifts', 'item_prices',
+  'admin_low_stock', 'admin_shopping_list', 'admin_audit_log']) t;
 insert into m_grants
 select 'items', 'authenticated', 'INSERT', c
 from unnest(array['id', 'name', 'barcode', 'unit', 'reorder_threshold', 'target_stock', 'active', 'created_by']) c;
@@ -768,6 +804,7 @@ insert into m_policies values
   ('sale_line_shortfalls', 'sale_line_shortfalls_select_admin', 'SELECT'),
   ('flags', 'flags_select_admin', 'SELECT'),
   ('stock_adjustments', 'stock_adjustments_select_admin', 'SELECT'),
+  ('audit_log', 'audit_log_select_admin', 'SELECT'),
   ('refund_allocations', 'refund_allocations_select_admin', 'SELECT'),
   ('sales', 'sales_select_admin', 'SELECT'), ('sales', 'sales_select_own', 'SELECT'),
   ('sales', 'sales_insert_cashier', 'INSERT'),
@@ -784,9 +821,9 @@ insert into m_policies values
 -- RLS on for every table, off for none, and the check can fail.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity $$,
-  'RLS is on for all 15 tables');
+  'RLS is on for all 16 tables');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind in ('r','p')), 15, 'there are exactly 15 tables');
+  where n.nspname = 'public' and c.relkind in ('r','p')), 16, 'there are exactly 16 tables');
 alter table public.items disable row level security;
 select is((select string_agg(c.relname::text, ',') from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity),
@@ -922,13 +959,13 @@ select is(pg_temp.run(c.principal, c.sql), c.expected,
 from cells c
 order by c.sid, c.principal;
 
--- REFERENCES and TRIGGER on all 13 tables: none for anon and authenticated.
+-- REFERENCES and TRIGGER on all 16 tables: none for anon and authenticated.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r'
     and (has_table_privilege('anon', c.oid, 'references') or has_table_privilege('anon', c.oid, 'trigger')
       or has_table_privilege('authenticated', c.oid, 'references')
       or has_table_privilege('authenticated', c.oid, 'trigger')) $$,
-  'REFERENCES and TRIGGER are P for anon and authenticated on all 15 tables');
+  'REFERENCES and TRIGGER are P for anon and authenticated on all 16 tables');
 
 -- ======================================================================================
 -- E and F. Awkward cases
@@ -1140,10 +1177,10 @@ end $f$;
 create temp table hash_before as
 select t, pg_temp.h(t) as h
 from unnest(array['sales', 'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls',
-  'refunds', 'refund_allocations', 'flags', 'shifts', 'stock_adjustments']) t;
+  'refunds', 'refund_allocations', 'flags', 'shifts', 'stock_adjustments', 'audit_log']) t;
 grant update, delete on public.sales, public.sale_lines, public.sale_line_allocations,
   public.sale_line_shortfalls, public.refunds, public.refund_allocations, public.flags,
-  public.shifts, public.stock_adjustments to authenticated;
+  public.shifts, public.stock_adjustments, public.audit_log to authenticated;
 create policy tmp_all_sales on public.sales for all to authenticated using (true) with check (true);
 create policy tmp_all_sale_lines on public.sale_lines for all to authenticated using (true) with check (true);
 create policy tmp_all_allocations on public.sale_line_allocations for all to authenticated using (true) with check (true);
@@ -1153,6 +1190,7 @@ create policy tmp_all_refund_allocations on public.refund_allocations for all to
 create policy tmp_all_flags on public.flags for all to authenticated using (true) with check (true);
 create policy tmp_all_shifts on public.shifts for all to authenticated using (true) with check (true);
 create policy tmp_all_stock_adjustments on public.stock_adjustments for all to authenticated using (true) with check (true);
+create policy tmp_all_audit_log on public.audit_log for all to authenticated using (true) with check (true);
 select is(pg_temp.run('admin', t.sql), 'ERR:23000:' || t.tbl || ' is append-only',
   format('with widened grants Admin %s on %s still fails [23000]', t.op, t.tbl))
 from (values
@@ -1171,10 +1209,12 @@ from (values
   ('flags', 'delete', 'delete from public.flags'),
   ('shifts', 'delete', 'delete from public.shifts'),
   ('stock_adjustments', 'update', 'update public.stock_adjustments set quantity_change = -2'),
-  ('stock_adjustments', 'delete', 'delete from public.stock_adjustments')) as t(tbl, op, sql);
+  ('stock_adjustments', 'delete', 'delete from public.stock_adjustments'),
+  ('audit_log', 'update', 'update public.audit_log set id = id'),
+  ('audit_log', 'delete', 'delete from public.audit_log')) as t(tbl, op, sql);
 revoke update, delete on public.sales, public.sale_lines, public.sale_line_allocations,
   public.sale_line_shortfalls, public.refunds, public.refund_allocations, public.flags,
-  public.shifts, public.stock_adjustments from authenticated;
+  public.shifts, public.stock_adjustments, public.audit_log from authenticated;
 drop policy tmp_all_sales on public.sales;
 drop policy tmp_all_sale_lines on public.sale_lines;
 drop policy tmp_all_allocations on public.sale_line_allocations;
@@ -1184,6 +1224,7 @@ drop policy tmp_all_refund_allocations on public.refund_allocations;
 drop policy tmp_all_flags on public.flags;
 drop policy tmp_all_shifts on public.shifts;
 drop policy tmp_all_stock_adjustments on public.stock_adjustments;
+drop policy tmp_all_audit_log on public.audit_log;
 select is_empty($$ select b.t from pg_temp.hash_before b where pg_temp.h(b.t) <> b.h $$,
   'no row of the append-only tables changed (hash before equals hash after)');
 
