@@ -15,6 +15,11 @@ export interface FakeSign {
   expiresInSeconds: number;
 }
 
+export interface FakeFunctionCall {
+  name: string;
+  body: unknown;
+}
+
 export interface FakeRequestMatcher {
   /** Case-insensitive; omitted matches any method. */
   method?: string;
@@ -45,6 +50,17 @@ export interface FakeAdminApi extends AdminApi {
   signs: FakeSign[];
   /** When set, `signStoragePath` throws it. */
   signError: AdminApiError | null;
+  /** Every `invokeFunction` call in order; `body` as passed, not stringified. */
+  functionCalls: FakeFunctionCall[];
+  /**
+   * Scripts the answer of `invokeFunction` for `name`; the first registered match wins. A
+   * function is called with the body, so one handler can answer several actions.
+   */
+  onFunction(
+    name: string,
+    handler: FakeRequestHandler | ((body: unknown) => FakeRequestHandler),
+  ): void;
+  invokeFunction: jest.Mock<Promise<AdminResponse>, [string, unknown]>;
   /** Scripts an answer for `request`; the first registered match wins. */
   onRequest(matcher: FakeRequestMatcher, handler: FakeRequestHandler): void;
   count: jest.Mock<Promise<number>, [string, string]>;
@@ -61,6 +77,32 @@ export function makeFakeAdminApi(
     handler: FakeRequestHandler;
   }> = [];
 
+  const functions: Array<{
+    name: string;
+    handler: FakeRequestHandler | ((body: unknown) => FakeRequestHandler);
+  }> = [];
+
+  const answer = (h: FakeRequestHandler): AdminResponse => {
+    if (h instanceof AdminApiError) throw h;
+    const headers = h.headers ?? {};
+    const text =
+      typeof h.body === "string"
+        ? h.body
+        : h.body === undefined
+          ? ""
+          : JSON.stringify(h.body);
+    return {
+      status: h.status ?? 200,
+      headers: {
+        get: (n: string) =>
+          Object.entries(headers).find(
+            ([k]) => k.toLowerCase() === n.toLowerCase(),
+          )?.[1] ?? null,
+      },
+      text: async () => text,
+    };
+  };
+
   const api: FakeAdminApi = {
     pending: initial.pending ?? 0,
     flags: initial.flags ?? 0,
@@ -69,6 +111,22 @@ export function makeFakeAdminApi(
     requests: [],
     signs: [],
     signError: null,
+    functionCalls: [],
+    onFunction(name, handler) {
+      functions.push({ name, handler });
+    },
+    invokeFunction: jest.fn(
+      async (name: string, body: unknown): Promise<AdminResponse> => {
+        api.functionCalls.push({ name, body });
+        const hold = api.hold;
+        if (hold) await hold;
+        const hit = functions.find((f) => f.name === name);
+        if (!hit) throw new AdminApiError("server");
+        return answer(
+          typeof hit.handler === "function" ? hit.handler(body) : hit.handler,
+        );
+      },
+    ),
     onRequest(matcher, handler) {
       scripted.push({ matcher, handler });
     },

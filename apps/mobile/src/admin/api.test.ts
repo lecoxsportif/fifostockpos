@@ -558,3 +558,99 @@ describe("E2: signStoragePath", () => {
     }
   });
 });
+
+describe("F1: invokeFunction (Edge Functions, #44)", () => {
+  const errorOf = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (e) {
+      return e as AdminApiError;
+    }
+    throw new Error("resolved");
+  };
+
+  it("POSTs the body as JSON to /functions/v1/<name> with the apikey and the bearer", async () => {
+    const { api, calls } = setup([reply(200, '{"users":[]}')]);
+    const res = await api.invokeFunction("admin-users", { action: "list" });
+    expect(await res.text()).toBe('{"users":[]}');
+    const [url, init] = calls[0];
+    expect(url).toBe(`${URL_}/functions/v1/admin-users`);
+    expect(init.method).toBe("POST");
+    expect(init.headers.apikey).toBe(ANON);
+    expect(init.headers.Authorization).toBe("Bearer tok-1");
+    expect(init.headers["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(init.body ?? "")).toEqual({ action: "list" });
+  });
+
+  it("a 401 refreshes once and repeats with the new token", async () => {
+    const { api, calls, session } = setup([
+      reply(401, '{"code":"unauthorized"}'),
+      reply(201, '{"id":"x"}'),
+    ]);
+    const res = await api.invokeFunction("admin-users", { action: "create" });
+    expect(res.status).toBe(201);
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+    expect(calls[1][1].headers.Authorization).toBe("Bearer tok-2");
+  });
+
+  it("a second 401 is unauthorized with the body code", async () => {
+    const { api, calls } = setup([
+      reply(401, '{"code":"unauthorized"}'),
+      reply(401, '{"code":"unauthorized"}'),
+    ]);
+    const e = await errorOf(api.invokeFunction("admin-users", {}));
+    expect(e.kind).toBe("unauthorized");
+    expect(e.code).toBe("unauthorized");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a 403 is forbidden with the body code", async () => {
+    const { api } = setup([reply(403, '{"code":"forbidden","message":"no"}')]);
+    const e = await errorOf(api.invokeFunction("admin-users", {}));
+    expect(e.kind).toBe("forbidden");
+    expect(e.code).toBe("forbidden");
+    expect(e.status).toBe(403);
+  });
+
+  it("a 409 is a server error that carries the body code and no body text", async () => {
+    const { api } = setup([
+      reply(409, '{"code":"email_exists","message":"leaked-text"}'),
+    ]);
+    const e = await errorOf(api.invokeFunction("admin-users", {}));
+    expect(e.kind).toBe("server");
+    expect(e.code).toBe("email_exists");
+    expect(e.status).toBe(409);
+    expect(e.message).not.toContain("leaked-text");
+  });
+
+  it("a non-JSON failure is a server error without a code", async () => {
+    const { api } = setup([reply(502, "<html>bad gateway</html>")]);
+    const e = await errorOf(api.invokeFunction("admin-users", {}));
+    expect(e.kind).toBe("server");
+    expect(e.code).toBeUndefined();
+  });
+
+  it("no answer is offline", async () => {
+    const { api } = setup([new Error("Network request failed")]);
+    const e = await errorOf(api.invokeFunction("admin-users", {}));
+    expect(e.kind).toBe("offline");
+  });
+
+  it("no answer in time is a timeout", async () => {
+    jest.useFakeTimers();
+    try {
+      const fetch: AdminFetch = () => new Promise<RawResponse>(() => {});
+      const api = createAdminApi({
+        supabaseUrl: URL_,
+        supabaseAnonKey: ANON,
+        session: { getAccessToken: async () => "t", refresh: async () => {} },
+        fetch,
+      });
+      const p = errorOf(api.invokeFunction("admin-users", {}));
+      await jest.advanceTimersByTimeAsync(ADMIN_REQUEST_TIMEOUT_MS);
+      expect((await p).kind).toBe("timeout");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

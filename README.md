@@ -146,6 +146,31 @@ curl -X POST "$API_URL/functions/v1/photo-integrity" -H "Authorization: Bearer $
 
 In a deployed project nothing calls the function yet, so until #125 is done a project records upload times but no hashes.
 
+## User management (#44)
+
+The Admin creates staff accounts, changes roles, resets passwords and deactivates users from the phone (`/admin/users`, `/admin/users/new`, `/admin/users/<id>`). Everything goes through the Edge Function `supabase/functions/admin-users/index.ts`, which holds the service key (`SUPABASE_SERVICE_ROLE_KEY`, only in the function's environment; `verify_jwt` stays on and the function checks the caller itself). `role` and `active` change only through three security definer functions (migration `20261120000000_user_management.sql`, executable by `service_role` only): `admin_assign_new_user`, `admin_set_user_role` and `admin_set_user_active`. Each takes the actor as `p_actor`, locks the Admin profile rows, applies the self rule and the last-Admin rule, and returns `{before, after}` (#45 adds its audit insert inside them). The mobile side calls the function with `getAdminApi().invokeFunction("admin-users", body)`.
+
+Run the tests (own terminal for the function server):
+
+1. `supabase start` and `supabase db reset`
+2. `supabase functions serve` (left running)
+3. `pnpm test:db` (pgTAP: `supabase/tests/database/user_management.test.sql`)
+4. `pnpm test:users` (`scripts/admin-users-e2e.mjs`; creates and removes its own users, so it can run twice in a row; one test uses `docker exec supabase_db_fifostockpos psql`, set `DB_CONTAINER` for another container name)
+
+`pnpm test:users` is not part of `pnpm test`.
+
+One POST endpoint, body `{ "action": ..., ... }`, caller must be an active Admin (token verified against `/auth/v1/user`; an `actor` in the body is ignored):
+
+| action           | body                        | success                                                        |
+| ---------------- | --------------------------- | -------------------------------------------------------------- |
+| `list`           | none                        | 200 `{ users: [{id, email, role, active, created_at}], self }` |
+| `create`         | `email`, `password`, `role` | 201 `{ id, email, role, active }`                              |
+| `reset_password` | `id`, `password`            | 200 `{ id }`                                                   |
+| `set_role`       | `id`, `role`                | 200 `{ id, role, active }`                                     |
+| `set_active`     | `id`, `active` (boolean)    | 200 `{ id, role, active }`                                     |
+
+Errors are `{ "code", "message" }`: 400 `bad_request`, `unknown_action`, `invalid_email`, `weak_password`, `invalid_role`; 401 `unauthorized`; 403 `forbidden`; 404 `not_found`; 405 `method_not_allowed`; 409 `email_exists`, `cannot_modify_self`, `last_admin`; 500 `server_error`. A failed profile step of `create` deletes the new auth user again. The Auth server ends the sessions of a user whose password was reset, so an Admin who resets their own password is signed out.
+
 ## Seed data (local development only)
 
 `supabase/seed.sql` gives a developer six accounts, a little stock data and cashier activity (shifts, sales, refunds and flags). `supabase db reset` applies the migrations and then the seed (wired in `[db.seed]` in `supabase/config.toml`); a first `supabase start` runs it too.

@@ -52,6 +52,13 @@ export interface AdminApi {
     path: string,
     opts?: AdminRequestOptions,
   ): Promise<AdminResponse>;
+  /**
+   * POST of `body` as JSON to the Edge Function `name` with the user's own token. Resolves with
+   * a 2xx answer. Every other outcome is an `AdminApiError`: `code` is the `code` of the JSON
+   * error body, `kind` is `forbidden` for 403, `unauthorized` after a failed refresh, `server`
+   * otherwise.
+   */
+  invokeFunction(name: string, body: unknown): Promise<AdminResponse>;
   /** Exact row count of `table` where `filter` (a PostgREST query string). */
   count(table: string, filter: string): Promise<number>;
   /**
@@ -249,6 +256,34 @@ export function createAdminApi(opts: AdminApiOptions): AdminApi {
     return { status, headers, text: async () => text };
   }
 
+  /** Edge Functions answer errors as `{ code, message }`; 401 means the token is not accepted. */
+  async function invokeFunction(
+    name: string,
+    body: unknown,
+  ): Promise<AdminResponse> {
+    const res = await send(
+      "POST",
+      `${base}/functions/v1/${encodeURIComponent(name)}`,
+      { body },
+      (status) => status === 401,
+      "code",
+    );
+    const code = codeOf(res.text);
+    if (res.status === 403)
+      throw new AdminApiError("forbidden", undefined, {
+        status: res.status,
+        code,
+      });
+    if (res.status < 200 || res.status >= 300)
+      throw new AdminApiError(
+        "server",
+        `Admin request failed: HTTP ${res.status}`,
+        { status: res.status, code },
+      );
+    const { status, headers, text } = res;
+    return { status, headers, text: async () => text };
+  }
+
   async function signStoragePath(
     bucket: string,
     path: string,
@@ -284,6 +319,7 @@ export function createAdminApi(opts: AdminApiOptions): AdminApi {
 
   return {
     request,
+    invokeFunction,
     signStoragePath,
     async count(table, filter) {
       const res = await request("HEAD", `${table}?${filter}&select=id`, {

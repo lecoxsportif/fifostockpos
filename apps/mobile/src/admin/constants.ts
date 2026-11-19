@@ -35,3 +35,5 @@ export const FLAG_NOTE_MAX = 500;
 export const SHIFTS_PAGE_SIZE = 20;
 /** Sales (and refunds) asked for per page of the Admin shift detail. */
 export const SHIFT_DETAIL_PAGE_SIZE = 50;
+/** Shortest password the Admin may set; the same as `minimum_password_length` in supabase/config.toml. */
+export const MIN_PASSWORD_LENGTH = 8;
