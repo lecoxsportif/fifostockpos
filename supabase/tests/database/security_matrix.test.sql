@@ -372,7 +372,7 @@ select pg_temp.s('stock_adjustments', 'delete', 'delete from public.stock_adjust
   'P', 'P', 'P', 'P', 'P', 'ERR:23000:stock_adjustments is append-only');
 
 -- audit_log (#45): only an active Admin reads; service_role may insert directly; append-only.
-select pg_temp.s('audit_log', 'select', 'select * from public.audit_log', 1,
+select pg_temp.s('audit_log', 'select', 'select * from public.audit_log where id = ''a0d17000-0000-0000-0000-000000000001''', 1,
   'ok:1', 'ok:0', 'ok:0', 'ok:0', 'P', 'ok:1');
 select pg_temp.s('audit_log', 'insert',
   $q$insert into public.audit_log (actor_id, action, target_type, target_id, before, after) values ({u}, 'flag_resolved', 'flag', gen_random_uuid(), null, '{}')$q$, null,
@@ -461,7 +461,7 @@ select pg_temp.s('admin_shifts', 'delete', 'delete from public.admin_shifts', nu
 
 -- admin_audit_log (#45): the Admin check is inside the view; the owner and service_role have no
 -- Admin identity, so they read 0 rows.
-select pg_temp.s('admin_audit_log', 'select', 'select * from public.admin_audit_log', 1,
+select pg_temp.s('admin_audit_log', 'select', 'select * from public.admin_audit_log where id = ''a0d17000-0000-0000-0000-000000000001''', 1,
   'ok:1', 'ok:0', 'ok:0', 'ok:0', 'PV', 'ok:0');
 select pg_temp.s('admin_audit_log', 'insert', 'insert into public.admin_audit_log (id) values (gen_random_uuid())', null,
   'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', 'ERR:55000:cannot insert into view "admin_audit_log"', null);
