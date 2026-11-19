@@ -171,7 +171,12 @@ function UserActions({ initial, self }: { initial: AdminUser; self: string }) {
     } catch (e) {
       if (!mounted.current) return;
       const mapped = mapUserError(e);
-      if (mapped.connection) reportRef.current(e);
+      if (mapped.connection) {
+        // Offline or timeout: the screen stays exactly as it was (pending
+        // confirmation, role choice, typed password); only the connection is told.
+        reportRef.current(e);
+        return;
+      }
       setError(mapped.message);
       setPending(null);
       setMode("idle");

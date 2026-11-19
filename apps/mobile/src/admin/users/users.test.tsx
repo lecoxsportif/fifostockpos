@@ -652,6 +652,95 @@ describe("C. user screen and actions", () => {
     expect(screen.getByText("Buyer - Active")).toBeTruthy();
   });
 
+  it.each(["offline", "timeout"] as const)(
+    "C7: %s during a password reset keeps the confirmation and the typed password",
+    async (kind) => {
+      const u = anna();
+      server.users = [me(), u];
+      await mountUser(u);
+      await press("Reset password");
+      await type("New temporary password", "long-enough-1");
+      await press("Continue");
+      server.errors.reset_password = [new AdminApiError(kind)];
+      await press("Confirm");
+      expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+      await advance(5000);
+      expect(
+        screen.getByText(
+          "Reset the password of anna@x.com? The old password stops working.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("Something went wrong. Try again.")).toBeNull();
+      await press("Cancel");
+      expect(value("New temporary password")).toBe("long-enough-1");
+      await press("Continue");
+      await press("Confirm");
+      expect(sent("reset_password")).toHaveLength(2);
+      expect(screen.getByText("Password reset")).toBeTruthy();
+    },
+  );
+
+  it.each(["offline", "timeout"] as const)(
+    "C7: %s during a role change keeps the confirmation",
+    async (kind) => {
+      const u = anna();
+      server.users = [me(), u];
+      await mountUser(u);
+      await press("Change role");
+      await press("Make Admin");
+      server.errors.set_role = [new AdminApiError(kind)];
+      await press("Confirm");
+      expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+      await advance(5000);
+      expect(
+        screen.getByText(
+          "Change anna@x.com to Admin? Their access changes at once.",
+        ),
+      ).toBeTruthy();
+      await press("Confirm");
+      expect(sent("set_role")).toHaveLength(2);
+      expect(screen.getByText("Role changed to Admin")).toBeTruthy();
+    },
+  );
+
+  it.each(["offline", "timeout"] as const)(
+    "C7: %s during deactivate and reactivate keeps the confirmation",
+    async (kind) => {
+      const u = anna();
+      server.users = [me(), u];
+      await mountUser(u);
+      await press("Deactivate");
+      server.errors.set_active = [new AdminApiError(kind)];
+      await press("Confirm");
+      expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+      await advance(5000);
+      expect(screen.getByText(/^Deactivate anna@x.com\?/)).toBeTruthy();
+      await press("Confirm");
+      expect(screen.getByText("Deactivated")).toBeTruthy();
+      await press("Reactivate");
+      server.errors.set_active = [new AdminApiError(kind)];
+      await press("Confirm");
+      expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+      await advance(5000);
+      expect(screen.getByText(/^Reactivate anna@x.com\?/)).toBeTruthy();
+      await press("Confirm");
+      expect(screen.getByText("Reactivated")).toBeTruthy();
+    },
+  );
+
+  it("C5: the last Admin error from the server is shown and the confirmation closes", async () => {
+    const u = { ...anna(), role: "admin" as const };
+    server.users = [me(), u];
+    await mountUser(u);
+    await press("Deactivate");
+    server.errors.set_active = [fnError(409, "last_admin")];
+    await press("Confirm");
+    expect(
+      screen.getByText("The last active Admin cannot be changed"),
+    ).toBeTruthy();
+    expect(screen.getByText("Admin - Active")).toBeTruthy();
+  });
+
   it("C7: a failed load of the user shows Try again, and Try again loads it", async () => {
     const u = anna();
     server.users = [me(), u];
