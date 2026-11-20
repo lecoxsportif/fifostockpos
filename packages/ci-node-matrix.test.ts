@@ -477,6 +477,20 @@ describe("README Node numbers", () => {
       .filter((l) => !l.startsWith(start))
       .join("\n");
 
+  // 1-based README line holding `text`, so the expected messages follow the
+  // README instead of hardcoding line numbers
+  const lineWith = (text: string): number => {
+    const i = readme.split(/\r?\n/).findIndex((l) => l.includes(text));
+    expect(i, `README line containing ${JSON.stringify(text)}`).toBeGreaterThan(
+      -1,
+    );
+    return i + 1;
+  };
+  const nodeLine = lineWith("- Node.js 24 (");
+  const ciLine = lineWith("`.github/workflows/ci.yml` runs on every push");
+  const pinLine = lineWith("(the pin, currently 24)");
+  const enginesLine = lineWith("(currently `^22.13.0 || ^24.3.0 || >=26`)");
+
   it("agree in the repo as it is today", () => {
     expect(checkReadmeNode(pkg, nvmrc, ci, readme)).toEqual([]);
   });
@@ -490,20 +504,20 @@ describe("README Node numbers", () => {
     expect(
       out(readme.replace("the minimum is 22.13", "the minimum is 22.12")),
     ).toContain(
-      'README.md line 9 (Requirements): minimum "22.12" but engines lower bound in package.json is 22.13.0',
+      `README.md line ${nodeLine} (Requirements): minimum "22.12" but engines lower bound in package.json is 22.13.0`,
     );
   });
 
   it("matches whole-component prefixes only", () => {
     expect(
       out(readme.replace("the minimum is 22.13", "the minimum is 22.1")),
-    ).toContain('line 9 (Requirements): minimum "22.1"');
+    ).toContain(`line ${nodeLine} (Requirements): minimum "22.1"`);
     expect(checkReadmeNode(pkg, "24.3.0\n", ci, readme)).toEqual([]);
   });
 
   it("fails on the Requirements version", () => {
     expect(out(readme.replace("- Node.js 24 ", "- Node.js 22 "))).toContain(
-      'line 9 (Requirements): version "22" but .nvmrc is 24',
+      `line ${nodeLine} (Requirements): version "22" but .nvmrc is 24`,
     );
   });
 
@@ -515,13 +529,15 @@ describe("README Node numbers", () => {
 
   it("fails on a wrong version in the CI paragraph", () => {
     const o = out(readme.replace("and `26` (the", "and `28` (the"));
-    expect(o).toContain('line 72 (Continuous integration): version "28"');
+    expect(o).toContain(
+      `line ${ciLine} (Continuous integration): version "28"`,
+    );
     expect(o).toContain('matrix entry "26" is not mentioned');
   });
 
   it("fails on a backticked >=N that engines does not have", () => {
     expect(out(readme.replace("`>=26`", "`>=28`"))).toContain(
-      'line 72 (Continuous integration): ">=28" is not an open-ended clause',
+      `line ${ciLine} (Continuous integration): ">=28" is not an open-ended clause`,
     );
   });
 
@@ -537,7 +553,7 @@ describe("README Node numbers", () => {
       "`^22.13.0 || ^24.4.0 || >=26`",
     );
     expect(out(edited)).toContain(
-      'line 85 (Reviewing the Node version): engines "^22.13.0 || ^24.4.0 || >=26" but engines.node in package.json is "^22.13.0 || ^24.3.0 || >=26"',
+      `line ${enginesLine} (Reviewing the Node version): engines "^22.13.0 || ^24.4.0 || >=26" but engines.node in package.json is "^22.13.0 || ^24.3.0 || >=26"`,
     );
   });
 
@@ -623,18 +639,18 @@ describe("README Node numbers", () => {
         "the\n  minimum is\n  22.12.",
       );
       expect(out(edited)).toContain(
-        'README.md line 9 (Requirements): minimum "22.12"',
+        `README.md line ${nodeLine} (Requirements): minimum "22.12"`,
       );
       const moved = wrap(
         "; the minimum is 22.13.",
         ";\n  the minimum is 22.12.",
       );
       expect(out(moved)).toContain(
-        'README.md line 10 (Requirements): minimum "22.12"',
+        `README.md line ${nodeLine + 1} (Requirements): minimum "22.12"`,
       );
       expect(
         out(wrap("(the pin, currently 24)", "(the pin,\n  currently\n  22)")),
-      ).toContain('line 84 (Reviewing the Node version): pin "22"');
+      ).toContain(`line ${pinLine} (Reviewing the Node version): pin "22"`);
     });
 
     it("still fails for a genuinely missing anchor", () => {
