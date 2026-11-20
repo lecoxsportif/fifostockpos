@@ -5,3 +5,6 @@ dist
 android
 ios
 web-build
+
+# Placeholder template for the production build (#47); the real .env.production stays ignored
+!apps/mobile/.env.production.example
