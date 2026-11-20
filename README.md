@@ -31,10 +31,11 @@ supabase db reset   # apply everything in supabase/migrations, then supabase/see
 pnpm test:db        # run the pgTAP tests (supabase test db)
 pnpm test:storage   # HTTP tests of the photo bucket (scripts/storage-e2e.mjs)
 pnpm test:auth      # sign-up, sign-in and seed tests (scripts/auth-e2e.mjs)
+pnpm test:offline   # two tills selling offline, uploaded in either order (scripts/offline-concurrency-e2e.mjs)
 supabase stop       # stop the stack
 ```
 
-If `pnpm test:db` fails with a Docker or connection error, start Docker and run `supabase start`, then try again. `pnpm test:storage` reads `API_URL`, `ANON_KEY` and `SERVICE_ROLE_KEY` from the environment or, if they are unset, from `supabase status -o env`. It creates and removes its own users and files, so it can run twice in a row. Neither it nor the pgTAP tests run in CI yet (#56), and `pnpm test` does not run them.
+If `pnpm test:db` fails with a Docker or connection error, start Docker and run `supabase start`, then try again. `pnpm test:storage` reads `API_URL`, `ANON_KEY` and `SERVICE_ROLE_KEY` from the environment or, if they are unset, from `supabase status -o env`. It creates and removes its own users and files, so it can run twice in a row. Neither it nor the pgTAP tests run in CI yet (#56), and `pnpm test` does not run them. `pnpm test:offline` does not run in CI either (#184).
 
 ## Mobile app
 
@@ -170,6 +171,27 @@ One POST endpoint, body `{ "action": ..., ... }`, caller must be an active Admin
 | `set_active`     | `id`, `active` (boolean)    | 200 `{ id, role, active }`                                     |
 
 Errors are `{ "code", "message" }`: 400 `bad_request`, `unknown_action`, `invalid_email`, `weak_password`, `invalid_role`; 401 `unauthorized`; 403 `forbidden`; 404 `not_found`; 405 `method_not_allowed`; 409 `email_exists`, `cannot_modify_self`, `last_admin`; 500 `server_error`. A failed profile step of `create` deletes the new auth user again. The Auth server ends the sessions of a user whose password was reset, so an Admin who resets their own password is signed out.
+
+## Offline concurrency test (#46)
+
+`pnpm test:offline` (`scripts/offline-concurrency-e2e.mjs`, `node:test`, Node built-ins only) checks that two cashiers who sold the same item offline reconcile correctly when their sales are uploaded the way the phone uploads them: each till builds its records first (client UUIDs, `device_time`) and sends nothing, then uploads with its own sign-in token, `POST /rest/v1/sales?on_conflict=id` then `POST /rest/v1/sale_lines?on_conflict=id`, `Prefer: resolution=ignore-duplicates,return=minimal` (copied from `apps/mobile/src/db/connector.ts`).
+
+Needs: Docker, `supabase start` and `supabase db reset` done. No PowerSync Service and no function server are needed. With the stack stopped it exits non-zero within 10 seconds with a message saying to run `supabase start` and `supabase db reset`. It reads `API_URL`, `ANON_KEY` and `SERVICE_ROLE_KEY` from the environment or `supabase status -o env` and refuses to run unless `API_URL` is local.
+
+```sh
+pnpm test:offline
+```
+
+What it covers (each scenario uses a fresh item with batch 1: 10 units, cost 400, price 500 and batch 2: 8 units, cost 450, price 550, both approved by the seed Admin; each till sells 7 at 500):
+
+- Till A first and till B first: FIFO across two batches, each batch own cost (COGS 2800 and 3000, 5800 in all), batch 1 depleted, batch 2 with 4 left, one `price_variance` flag on the second uploader, the Admin profit report (14 sold, revenue 7000, COGS 5800, profit 1200).
+- Both tills uploading at the same moment (`Promise.all`), repeated 10 times with a fresh item each time: the same totals every time.
+- Oversell (only batch 1): the second sale is accepted, 3 allocated and a shortfall of 4, one `oversell` flag, COGS 4000.
+- Idempotent re-send: the same sale and line sent again (twice, then in parallel) change nothing; a plain insert of an existing sale id is 409 `23505`.
+
+Not covered: the PowerSync Service and the real phone connector in the loop (#185; `pnpm test:powersync` covers the stream and the upload path), two-session SQL concurrency, 20 repeats and deadlock cases (#110), and shift rules on sales (#107). It does not run in CI yet (#184) and is not part of `pnpm test` or `pnpm test:db`.
+
+Leftover data: sales, lines, allocations, shortfalls and flags are append-only and cannot be deleted, so each run leaves its rows, two new cashier users (`e2e-offline-*@fifostockpos.test`) and its items (name `e2e offline ...`). Running it again is safe, and it never reads or changes the seed users, items or stock. `supabase db reset` clears the leftovers.
 
 ## Seed data (local development only)
 
