@@ -1,0 +1,138 @@
+# Production backend deployment (issue #47). Set-up of the real project, the secrets and the
+# `production` environment with its reviewer is the owner's checklist (#186); how it all
+# works is in _docs/deploy.md.
+#
+# Two ways in:
+#   - push to master: lint, typecheck, tests and pgTAP on this commit, then the `production`
+#     job, which waits for the approval configured on the `production` environment.
+#   - workflow_dispatch (any branch): `dry-run` only. A throwaway local Supabase stack in the
+#     runner; it never references the `production` environment, so it cannot read its secrets.
+# There is no pull_request trigger and tags do not match `branches:`, so neither a pull
+# request (fork or not) nor a tag can start a deploy.
+name: Deploy production
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Supabase CLI release, downloaded from the official GitHub release and checked against
+  # the SHA-256 pinned here (checksums.txt of that release). To upgrade, change both.
+  SUPABASE_CLI_VERSION: "3.1.0"
+  SUPABASE_CLI_SHA256: "dbe9fd66771337fc198727da86b9d3551302f87a7091cd8781be2a4cd0c8ac4d"
+
+jobs:
+  # The checks of ci.yml (lint, typecheck, test on the Node matrix, secret scan), on this commit
+  ci:
+    name: ci
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  # pgTAP tests (#56 is still open, decision D2): a local stack in the runner, no production access
+  test-db:
+    name: test:db
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install the Supabase CLI
+        run: |
+          curl -fsSL -o supabase.tar.gz "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
+          echo "${SUPABASE_CLI_SHA256}  supabase.tar.gz" | sha256sum --check -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf supabase.tar.gz -C "$HOME/.local/bin" supabase
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm supabase.tar.gz
+
+      - name: Start the local Supabase stack
+        run: supabase start
+
+      - name: pgTAP tests
+        run: pnpm test:db
+
+  # Branch dry run: nothing here can reach production
+  dry-run:
+    name: dry run (local stack)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Supabase CLI
+        run: |
+          curl -fsSL -o supabase.tar.gz "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
+          echo "${SUPABASE_CLI_SHA256}  supabase.tar.gz" | sha256sum --check -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf supabase.tar.gz -C "$HOME/.local/bin" supabase
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm supabase.tar.gz
+
+      - name: Migration files that would be applied
+        run: |
+          echo "Throwaway database: every file below is pending."
+          ls -1 supabase/migrations/*.sql
+
+      - name: Apply them to a throwaway local stack
+        run: supabase start
+
+      - name: Check that all of them were applied
+        run: |
+          supabase migration list
+          supabase db push --dry-run
+
+  production:
+    name: production
+    needs: [ci, test-db]
+    # Only a push to master. A manual run of this workflow from another branch skips the job.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # Approval is configured on the environment in GitHub (#186), not in this repository
+    environment: production
+    # One production deploy at a time; a second one waits and is never cancelled while running
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Supabase CLI
+        run: |
+          curl -fsSL -o supabase.tar.gz "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
+          echo "${SUPABASE_CLI_SHA256}  supabase.tar.gz" | sha256sum --check -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf supabase.tar.gz -C "$HOME/.local/bin" supabase
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm supabase.tar.gz
+
+      - name: Link the production project
+        run: |
+          test -n "$SUPABASE_PROJECT_REF" || { echo "::error::variable SUPABASE_PROJECT_REF is not set on the production environment"; exit 1; }
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      # CLI 3.x acts on the local database unless --remote is given: do not drop it.
+      # No seed, no reset: the dev seed must never reach production.
+      - name: Apply pending migrations
+        run: |
+          supabase db push --remote --yes --skip-vault || { echo "::error::supabase db push failed. Each migration file runs in a transaction; check with: supabase migration list --remote. Do not re-run before reading _docs/deploy.md (Rollback)."; exit 1; }
+
+      - name: Deploy the admin-users Edge Function
+        run: supabase functions deploy admin-users --yes
+
+      - name: Migration history after the deploy
+        run: supabase migration list --remote

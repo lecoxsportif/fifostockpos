@@ -3,6 +3,8 @@ name: CI
 on:
   push:
   pull_request:
+  # Reused by deploy-production.yml, which runs the same checks on the commit it deploys
+  workflow_call:
 
 jobs:
   check:
@@ -47,3 +49,15 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+  # Fails on a private key, a postgres URL with a password, an sb_secret_ key or a
+  # service_role JWT in any tracked file. Script and allow-list: scripts/secret-scan.mjs
+  secret-scan:
+    name: secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Uses the Node that ships with the runner: the script needs only node: built-ins and git
+      - name: Scan tracked files for secrets
+        run: node scripts/secret-scan.mjs
