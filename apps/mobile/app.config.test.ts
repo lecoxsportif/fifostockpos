@@ -1,0 +1,106 @@
+import { readFileSync } from "node:fs";
+import type { ExpoConfig } from "expo/config";
+import appConfig, { buildConfig } from "./app.config";
+
+const CASES: [string | undefined, string, string][] = [
+  ["development", "FIFO Stock & POS (Dev)", "com.fifostockpos.mobile.dev"],
+  ["preview", "FIFO Stock & POS (Preview)", "com.fifostockpos.mobile.preview"],
+  ["production", "FIFO Stock & POS", "com.fifostockpos.mobile"],
+  [undefined, "FIFO Stock & POS (Dev)", "com.fifostockpos.mobile.dev"],
+  ["prod", "FIFO Stock & POS (Dev)", "com.fifostockpos.mobile.dev"],
+];
+
+describe("app.config.ts variants", () => {
+  it.each(CASES)("%s gives the right name and identifiers", (v, name, id) => {
+    const c = buildConfig(v);
+    expect(c.name).toBe(name);
+    expect(c.android?.package).toBe(id);
+    expect(c.ios?.bundleIdentifier).toBe(id);
+    expect(c.scheme).toBe("fifostockpos");
+    expect(c.slug).toBe("fifostockpos");
+    expect(c.orientation).toBe("portrait");
+  });
+
+  it("the three packages are distinct", () => {
+    const ids = ["development", "preview", "production"].map(
+      (v) => buildConfig(v).android?.package,
+    );
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("the default export reads APP_VARIANT", () => {
+    const before = process.env.APP_VARIANT;
+    const run = appConfig as unknown as () => ExpoConfig;
+    try {
+      process.env.APP_VARIANT = "preview";
+      expect(run().android?.package).toBe("com.fifostockpos.mobile.preview");
+      delete process.env.APP_VARIANT;
+      expect(run().android?.package).toBe("com.fifostockpos.mobile.dev");
+    } finally {
+      if (before === undefined) delete process.env.APP_VARIANT;
+      else process.env.APP_VARIANT = before;
+    }
+  });
+
+  it("keeps the camera and location permission texts and the off flags", () => {
+    const plugins = buildConfig("production").plugins as unknown[];
+    const find = (n: string) =>
+      (
+        plugins.find((p) => Array.isArray(p) && p[0] === n) as [
+          string,
+          Record<string, unknown>,
+        ]
+      )[1];
+    const camera = find("expo-camera");
+    expect(camera.cameraPermission).toEqual(expect.any(String));
+    expect(camera.microphonePermission).toBe(false);
+    expect(camera.recordAudioAndroid).toBe(false);
+    const loc = find("expo-location");
+    expect(loc.locationWhenInUsePermission).toEqual(expect.any(String));
+    for (const k of [
+      "locationAlwaysAndWhenInUsePermission",
+      "locationAlwaysPermission",
+      "motionUsagePermission",
+      "isIosBackgroundLocationEnabled",
+      "isAndroidBackgroundLocationEnabled",
+      "isAndroidForegroundServiceEnabled",
+    ])
+      expect(loc[k]).toBe(false);
+  });
+});
+
+describe("eas.json", () => {
+  const eas = JSON.parse(readFileSync(`${__dirname}/eas.json`, "utf8"));
+  const raw = JSON.stringify(eas);
+
+  it("defines the three profiles with variant, environment and distribution", () => {
+    for (const p of ["development", "preview", "production"]) {
+      expect(eas.build[p].env).toEqual({ APP_VARIANT: p });
+      expect(eas.build[p].environment).toBe(p);
+      expect(eas.build[p].distribution).toBe("internal");
+    }
+    expect(eas.build.development.developmentClient).toBe(true);
+    expect(eas.build.preview.android.buildType).toBe("apk");
+    expect(eas.build.production.android.buildType).toBe("apk");
+  });
+
+  it("uses separate update channels named like the profile", () => {
+    expect(eas.build.preview.channel).toBe("preview");
+    expect(eas.build.production.channel).toBe("production");
+    expect(eas.build.preview.channel).not.toBe(eas.build.production.channel);
+    expect(eas.build.development.channel).toBeUndefined();
+  });
+
+  it("manages version codes remotely and leaves node to #95", () => {
+    expect(eas.cli.appVersionSource).toBe("remote");
+    expect(eas.build.production.autoIncrement).toBe(true);
+    for (const p of Object.values<object>(eas.build))
+      expect(p).not.toHaveProperty("node");
+  });
+
+  it("holds no URL, key or secret", () => {
+    expect(raw).not.toMatch(
+      /EXPO_PUBLIC|https?:|supabase|powersync|key|token/i,
+    );
+  });
+});

@@ -1,6 +1,8 @@
 import type { AuthSession } from "./db";
 import { createAdminApi, type AdminApi } from "./admin/api";
+import { logBackendOnce } from "./db/backend-line";
 import { readConfig } from "./db/config";
+import { readVariant } from "./db/variant";
 import {
   createAuthService,
   createGoTrueClient,
@@ -23,6 +25,7 @@ export function setAuthServiceForTests(next: AuthService | null): void {
 
 function createDefaultService(): AuthService {
   const config = readConfig();
+  logBackendOnce(readVariant(), config);
   return createAuthService({
     client: createGoTrueClient({
       supabaseUrl: config.supabaseUrl,

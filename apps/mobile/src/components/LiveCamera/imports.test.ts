@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildConfig } from "../../../app.config";
 
 const dir = __dirname;
 const mobile = join(dir, "..", "..", "..");
@@ -100,14 +101,14 @@ describe("package.json", () => {
   });
 });
 
-describe("app.json", () => {
-  const raw = readFileSync(join(mobile, "app.json"), "utf8");
-  const expo = JSON.parse(raw).expo;
-  const plugins: unknown[] = expo.plugins;
+describe("app.config.ts", () => {
+  const raw = readFileSync(join(mobile, "app.config.ts"), "utf8");
+  const expo = buildConfig("production");
+  const plugins: unknown[] = expo.plugins ?? [];
   const pluginName = (p: unknown) => (Array.isArray(p) ? p[0] : p) as string;
 
   it("has no intent filters, infoPlist or android permissions anywhere", () => {
-    expect(raw).not.toMatch(/"intentFilters"|"infoPlist"|"permissions"/);
+    expect(raw).not.toMatch(/intentFilters|infoPlist|permissions:/);
     expect(expo.android?.intentFilters).toBeUndefined();
     expect(expo.ios?.infoPlist).toBeUndefined();
     expect(expo.android?.permissions).toBeUndefined();

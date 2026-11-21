@@ -126,7 +126,7 @@ The app reads three values in `apps/mobile/src/db/config.ts`:
 - `EXPO_PUBLIC_SUPABASE_ANON_KEY`: the anon (publishable) key. It is public by design: it ships inside the app, and row-level security protects the data.
 - `EXPO_PUBLIC_POWERSYNC_URL`: the PowerSync instance URL
 
-The service key (service role or secret key) must **never** be put in an `EXPO_PUBLIC_*` variable: those are readable by anyone who has the app. The values are baked into the build when it is made, so changing one needs a new build (#48). `apps/mobile/.env.production.example` has placeholder values; copy it to `.env.production`, which git ignores.
+The service key (service role or secret key) must **never** be put in an `EXPO_PUBLIC_*` variable: those are readable by anyone who has the app. The values are baked into the build when it is made, so changing one needs a new build ([`mobile-builds.md`](mobile-builds.md), #48). each EAS environment (`development`, `preview`, `production`) holds its own set. `apps/mobile/.env.production.example` has placeholder values; copy it to `.env.production`, which git ignores.
 
 ## Rollback
 
