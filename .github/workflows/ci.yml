@@ -50,6 +50,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Build admin dashboard
+        run: pnpm --filter admin build
+
   # Fails on a private key, a postgres URL with a password, an sb_secret_ key or a
   # service_role JWT in any tracked file. Script and allow-list: scripts/secret-scan.mjs
   secret-scan:

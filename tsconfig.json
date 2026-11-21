@@ -10,5 +10,5 @@
     "types": ["node"]
   },
   "include": ["packages/**/*.ts", "apps/**/*.ts", "*.ts", "*.mjs"],
-  "exclude": ["node_modules", "apps/mobile"]
+  "exclude": ["node_modules", "apps/mobile", "apps/admin"]
 }

@@ -4,4 +4,7 @@ dist
 android
 ios
 web-build
+.next
+next-env.d.ts
 pnpm-lock.yaml
+tsconfig.tsbuildinfo

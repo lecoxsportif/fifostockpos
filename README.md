@@ -51,6 +51,18 @@ Running the app on an Android emulator or device needs a dev build. See #85 for 
 
 Expo SDK 58 needs a supported Node version, see the Node.js line under Requirements.
 
+## Admin dashboard
+
+The admin dashboard lives in `apps/admin` (Next.js App Router, TypeScript). It is a public placeholder until #50 adds sign-in: it shows the title and the roles from `@fifostockpos/shared`, and calls no backend.
+
+```sh
+pnpm install                    # install dependencies for all workspaces
+pnpm --filter admin dev         # dev server at http://localhost:3000
+pnpm --filter admin build       # production build
+pnpm --filter admin start       # serve the production build (run build first)
+pnpm --filter admin test        # tests (Vitest and Testing Library)
+```
+
 ## Editor setup
 
 The repo configures editors through `.editorconfig` and Prettier (config in `.prettierrc.json`), so new files are saved with the right style from the start. Most editors need a plugin or a setting to honour them.
@@ -94,6 +106,7 @@ The Node 22 date in the triggers list was last verified on 2026-11-13 against th
 ## Layout
 
 - `apps/mobile` - Expo (React Native) mobile app
+- `apps/admin` - Next.js admin dashboard
 - `apps/` - other applications will be added here
 - `packages/` - shared packages (empty for now)
 

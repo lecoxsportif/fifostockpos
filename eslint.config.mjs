@@ -12,11 +12,17 @@ export default tseslint.config(
       "**/android/**",
       "**/ios/**",
       "**/web-build/**",
+      "**/.next/**",
+      "**/next-env.d.ts",
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { languageOptions: { globals: { ...globals.node } } },
+  {
+    files: ["apps/admin/**/*.{ts,tsx}"],
+    languageOptions: { globals: { ...globals.browser } },
+  },
   {
     files: ["**/*.test.{ts,tsx}"],
     languageOptions: { globals: { ...globals.jest } },

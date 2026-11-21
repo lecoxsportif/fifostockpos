@@ -18,5 +18,12 @@
     "@vitejs/plugin-react": "^6.3.0",
     "jsdom": "^26.1.0",
     "vitest": "^5.1.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   }
 }
