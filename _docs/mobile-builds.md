@@ -35,7 +35,7 @@ A newer build installs over the old one the same way; the data on the phone is k
 
 ## Push an update (EAS Update)
 
-An update changes the app without a new install. This needs the `expo-updates` package and its configuration. **Status: PENDING decision D1 (adding `expo-updates`).** The commands below take effect only after it is added and a build containing it is installed.
+An update changes the app without a new install. The app uses the `expo-updates` package. The commands below take effect only on phones with a build made after the owner's `eas init` (#188) put the real project id into `app.config.ts` (`UPDATES_URL`, a placeholder until then).
 
 ```
 npx eas-cli update --channel preview --message "what changed"

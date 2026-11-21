@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { ExpoConfig } from "expo/config";
-import appConfig, { buildConfig } from "./app.config";
+import appConfig, { buildConfig, UPDATES_URL } from "./app.config";
 
 const CASES: [string | undefined, string, string][] = [
   ["development", "FIFO Stock & POS (Dev)", "com.fifostockpos.mobile.dev"],
@@ -41,6 +41,16 @@ describe("app.config.ts variants", () => {
       else process.env.APP_VARIANT = before;
     }
   });
+
+  it.each(["development", "preview", "production"])(
+    "%s uses the appVersion runtime policy and the updates url",
+    (v) => {
+      const c = buildConfig(v);
+      expect(c.runtimeVersion).toEqual({ policy: "appVersion" });
+      expect(c.updates?.url).toBe(UPDATES_URL);
+      expect(UPDATES_URL).toMatch(/^https:\/\/u\.expo\.dev\/[0-9a-f-]{36}$/);
+    },
+  );
 
   it("keeps the camera and location permission texts and the off flags", () => {
     const plugins = buildConfig("production").plugins as unknown[];

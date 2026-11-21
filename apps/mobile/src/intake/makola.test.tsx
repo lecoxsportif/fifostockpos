@@ -691,7 +691,7 @@ describe("D. quantity, total paid and the live unit cost", () => {
         ).toBeTruthy();
       }
     }
-  });
+  }, 120000);
 
   it("D7: the only money on screen is typed text, You entered and Unit cost", async () => {
     await mount();

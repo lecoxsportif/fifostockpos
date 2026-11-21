@@ -1,5 +1,12 @@
 import type { ExpoConfig } from "expo/config";
 
+/**
+ * PLACEHOLDER: the owner replaces the id with the real EAS project id after `eas init`
+ * (#188). The id is not a secret. Until then no update can be downloaded.
+ */
+export const UPDATES_URL =
+  "https://u.expo.dev/00000000-0000-0000-0000-000000000000";
+
 export type AppVariant = "development" | "preview" | "production";
 
 const VARIANTS: Record<AppVariant, { name: string; id: string }> = {
@@ -58,8 +65,9 @@ export function buildConfig(value: string | undefined): ExpoConfig {
     ios: { bundleIdentifier: id },
     // Read at runtime through expo-constants (src/db/variant.ts).
     extra: { appVariant },
-    // PENDING D1 (#48): runtimeVersion { policy: "appVersion" } and the `updates` block
-    // need the expo-updates package. See _docs/mobile-builds.md.
+    // An update only reaches builds of the same app version.
+    runtimeVersion: { policy: "appVersion" },
+    updates: { url: UPDATES_URL },
   };
 }
 
