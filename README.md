@@ -53,15 +53,44 @@ Expo SDK 58 needs a supported Node version, see the Node.js line under Requireme
 
 ## Admin dashboard
 
-The admin dashboard lives in `apps/admin` (Next.js App Router, TypeScript). It is a public placeholder until #50 adds sign-in: it shows the title and the roles from `@fifostockpos/shared`, and calls no backend.
+The admin dashboard lives in `apps/admin` (Next.js App Router, TypeScript). Only an active Admin can open it. The eight pages (Approvals, Items, Stock, Flags, Shifts, Reports, Users, Audit) are placeholders until #51, #52 and #53.
 
 ```sh
 pnpm install                    # install dependencies for all workspaces
 pnpm --filter admin dev         # dev server at http://localhost:3000
 pnpm --filter admin build       # production build
 pnpm --filter admin start       # serve the production build (run build first)
-pnpm --filter admin test        # tests (Vitest and Testing Library)
+pnpm --filter admin test        # tests (Vitest and Testing Library, Supabase mocked)
+pnpm --filter admin scan:build  # fail if the build output holds a service key (run build first)
+pnpm --filter admin test:e2e    # local-stack check of the guard, see below
 ```
+
+### What is protected
+
+- Everything except `/sign-in`, `/unavailable` and the static files. `apps/admin/proxy.ts` only does the cheap work: no session cookies means a redirect to `/sign-in?next=<path>`, and an access token that expires within 60 s is refreshed (`POST /auth/v1/token?grant_type=refresh_token`). It never decides who is an Admin.
+- The Admin check is `requireAdmin()` in `apps/admin/app/lib/auth/access.ts`. It calls `POST /rest/v1/rpc/current_app_role` with the user's own access token and the anon key, on every request, with no cache; the user is an Admin only if the answer is exactly `"admin"` (the function answers null for no profile, no role and an inactive user). The same token is also sent to `GET /auth/v1/user` (the email in the header; GoTrue refuses a session that was signed out). Signed out or a rejected token: redirect to `/sign-in?next=<path>`. Not an Admin: redirect to `/admin-only`. The check cannot be answered (5xx, timeout, network): redirect to `/unavailable`, which answers HTTP 503 `Could not check your access. Try again.` (a server component cannot set a status itself, so the 503 is one redirect away).
+- Session: no Supabase library, plain `fetch` against GoTrue and PostgREST, like the phone (`apps/mobile/src/auth/gotrue-client.ts`). Two httpOnly cookies, `fsp-access` and `fsp-refresh` (`SameSite=Lax`, `Path=/`, `Secure` in production, 7 days). No token reaches the browser's JavaScript, a URL or the markup. A refresh that GoTrue refuses (400, 401, 403) signs the user out; one that fails any other way gives HTTP 503 `Sign-in service unavailable. Try again.` and keeps the cookies.
+- Sign-in and sign-out are server actions on plain forms, so they work without JavaScript. The return-to value goes through `safeNext()` (`app/lib/auth/safe-next.ts`), both when the sign-in page renders and again in the action.
+
+### Environment
+
+The app reads exactly two variables, in `apps/admin/app/lib/env.ts`. Copy `apps/admin/.env.example` to `apps/admin/.env.local` for the local stack:
+
+- `NEXT_PUBLIC_SUPABASE_URL`: the API URL (local: `http://127.0.0.1:54321`)
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: the anon key (local: the published demo key from `supabase status`)
+
+The service key never belongs in this app: not in its environment, its code or its build. A test fails if a file in `apps/admin` mentions it, and `pnpm --filter admin scan:build` (run in CI right after the build) fails if the build output holds a `service_role` JWT, `sb_secret_`, `SERVICE_ROLE`, or the value of `SUPABASE_SERVICE_ROLE_KEY` when that variable is set. The scan prints the file and the rule, never the secret.
+
+### Local end-to-end check
+
+`pnpm --filter admin test:e2e` (`apps/admin/scripts/e2e-auth.mjs`, not part of `pnpm test`) runs the guard against the real local stack with the seed users. Order: `supabase start`, `supabase db reset`, then `pnpm --filter admin dev` (dev, so the cookies are not `Secure`) in its own terminal, then the script. It refuses to run unless the Supabase URL is `localhost`, `127.0.0.1` or `[::1]` on port 54321. It reads the service key from `supabase status` for itself only (it creates two users and changes one profile, then removes them) and never gives it to the app.
+
+### Adding a dashboard page
+
+1. Create `apps/admin/app/(dashboard)/<name>/page.tsx` and call `await requireAdmin()` first, before reading any data. The layout also calls it, but layouts do not re-render on client navigation, so each page must call it too. A test lists every `page.tsx` under `(dashboard)` and fails if one does not.
+2. Add the entry to `NAV_ITEMS` in `app/lib/nav-items.ts` (same order as the mobile Admin section).
+3. A server action (`"use server"`) is a public endpoint: it must call `requireAdmin()` itself. Only `signIn` and `signOut` in `app/lib/auth/actions.ts` are open to non-Admins, on purpose.
+4. Pages that read data stay dynamic: no `use cache`, no `unstable_cache`, no fetch cache between the request and Supabase.
 
 ## Editor setup
 

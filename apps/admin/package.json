@@ -24,6 +24,8 @@
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
+    "scan:build": "node scripts/scan-build.mjs",
+    "test:e2e": "node scripts/e2e-auth.mjs",
     "typecheck": "tsc --noEmit"
   }
 }

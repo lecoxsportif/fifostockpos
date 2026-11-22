@@ -53,6 +53,10 @@ jobs:
       - name: Build admin dashboard
         run: pnpm --filter admin build
 
+      # Fails if a service key ended up in the build output
+      - name: Scan admin build output for secrets
+        run: pnpm --filter admin scan:build
+
   # Fails on a private key, a postgres URL with a password, an sb_secret_ key or a
   # service_role JWT in any tracked file. Script and allow-list: scripts/secret-scan.mjs
   secret-scan:
