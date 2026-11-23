@@ -53,7 +53,7 @@ Expo SDK 58 needs a supported Node version, see the Node.js line under Requireme
 
 ## Admin dashboard
 
-The admin dashboard lives in `apps/admin` (Next.js App Router, TypeScript). Only an active Admin can open it. The eight pages (Approvals, Items, Stock, Flags, Shifts, Reports, Users, Audit) are placeholders until #51, #52 and #53.
+The admin dashboard lives in `apps/admin` (Next.js App Router, TypeScript). Only an active Admin can open it. Approvals and Flags are real pages (#51, below); the other six (Items, Stock, Shifts, Reports, Users, Audit) are placeholders until #52 and #53.
 
 ```sh
 pnpm install                    # install dependencies for all workspaces
@@ -91,6 +91,17 @@ The service key never belongs in this app: not in its environment, its code or i
 2. Add the entry to `NAV_ITEMS` in `app/lib/nav-items.ts` (same order as the mobile Admin section).
 3. A server action (`"use server"`) is a public endpoint: it must call `requireAdmin()` itself. Only `signIn` and `signOut` in `app/lib/auth/actions.ts` are open to non-Admins, on purpose.
 4. Pages that read data stay dynamic: no `use cache`, no `unstable_cache`, no fetch cache between the request and Supabase.
+
+### Web admin approvals and flags (#51)
+
+Code: pages `apps/admin/app/(dashboard)/approvals/` (`approvals-view.tsx`) and `flags/` (`flags-view.tsx`, `flag-card.tsx`, `[id]/flag-record-view.tsx`); data endpoints `apps/admin/app/api/admin/` (`approvals`, `approvals/action`, `photo`, `flags`, `flags/<id>`, `flags/<id>/resolve`); logic in `app/lib/` (`approvals/`, `flags/`, `money/ghs.ts`, `data/`, `ui/photo-view.tsx`, `constants.ts`); plain CSS in `app/globals.css`. No new dependency.
+
+- The session tokens are httpOnly cookies, so the browser never calls Supabase. The pages call the app's own `/api/admin/...` endpoints (`app/lib/data/client.ts`); each endpoint runs `guard()` (`app/lib/data/server.ts`, which is `requireAdmin()` with a redirect turned into a JSON answer: 401 session ended, 403 not an Admin, 504 no answer) before any data request, and then reads PostgREST or Storage with the user's own token and the anon key (`restCall` and `storageSignCall` in `app/lib/auth/supabase.ts`). Failures come back as `{ kind, code? }`; the pages map by `code` and `kind`, never by HTTP status. The body of a database error, a token and a signed URL are never logged or put in an answer other than the photo URL itself.
+- The requests are those of the phone (#37, #40) plus `gps_latitude` and `gps_longitude`: the queue (`purchase_submissions?...&status=eq.pending&order=created_at.asc,id.asc&limit=20` with `Prefer: count=exact`, then the open `photo_suspect` flags of those ids), flags pages (`status`, optional `type`, `limit`, `offset`), the record of a flag, `approve_submission`, `reject_submission`, `resolve_flag`, and `POST object/sign/purchase-photos/<path>` (300 s).
+- "Real time" is polling, not Realtime: `APPROVALS_POLL_MS` and `FLAGS_POLL_MS` are 10 s, counted from the end of the previous refresh, only while the browser tab is visible, with an immediate refresh when it becomes visible again. Where true push is decided: #165.
+- Constants (`app/lib/constants.ts`): `APPROVALS_PAGE_SIZE = 20`, `FLAGS_PAGE_SIZE = 20`, `PHOTO_URL_TTL_S = 300`, `PHOTO_URL_REUSE_S = 240`, `REJECT_REASON_MAX = 500`, `FLAG_NOTE_MAX = 500`.
+- `margin.ts`, `format.ts`, `summary.ts`, `record.ts` and `ghs.ts` are ported from `apps/mobile` with the same test vectors (copied, so the two cannot drift); times use the browser's local time zone (the tests pin `TZ` to `Pacific/Auckland` in `vitest.setup.ts`). A Makola photo is shown at least 400 x 300 px, contained, with a full-size dialog.
+- Tests mock Supabase: `app/lib/test/backend.ts` is a small stateful PostgREST and Storage behind the real route handlers and the real guard. Checking the pages in a real browser: #192.
 
 ## Editor setup
 

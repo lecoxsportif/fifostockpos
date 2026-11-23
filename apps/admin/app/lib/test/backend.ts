@@ -122,7 +122,8 @@ export interface Backend {
   /** The raw Supabase requests made so far (path and query after `/rest/v1/`) */
   restPaths(): string[];
   /** Runs before the built-in answers; return undefined to fall through */
-  override: ((call: Call) => Answer | Promise<Answer> | undefined) | null;
+  override:
+    ((call: Call) => Answer | Promise<Answer | undefined> | undefined) | null;
   /** The calls to the app's own endpoints, as `METHOD path` */
   apiCalls: string[];
 }
