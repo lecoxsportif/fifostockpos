@@ -53,7 +53,7 @@ Expo SDK 58 needs a supported Node version, see the Node.js line under Requireme
 
 ## Admin dashboard
 
-The admin dashboard lives in `apps/admin` (Next.js App Router, TypeScript). Only an active Admin can open it. Approvals and Flags are real pages (#51, below); the other six (Items, Stock, Shifts, Reports, Users, Audit) are placeholders until #52 and #53.
+The admin dashboard lives in `apps/admin` (Next.js App Router, TypeScript). Only an active Admin can open it. Approvals and Flags (#51), Stock and Reports (#52) are real pages (below); the other four (Items, Shifts, Users, Audit) are placeholders until #53.
 
 ```sh
 pnpm install                    # install dependencies for all workspaces
@@ -102,6 +102,19 @@ Code: pages `apps/admin/app/(dashboard)/approvals/` (`approvals-view.tsx`) and `
 - Constants (`app/lib/constants.ts`): `APPROVALS_PAGE_SIZE = 20`, `FLAGS_PAGE_SIZE = 20`, `PHOTO_URL_TTL_S = 300`, `PHOTO_URL_REUSE_S = 240`, `REJECT_REASON_MAX = 500`, `FLAG_NOTE_MAX = 500`.
 - `margin.ts`, `format.ts`, `summary.ts`, `record.ts` and `ghs.ts` are ported from `apps/mobile` with the same test vectors (copied, so the two cannot drift); times use the browser's local time zone (the tests pin `TZ` to `Pacific/Auckland` in `vitest.setup.ts`). A Makola photo is shown at least 400 x 300 px, contained, with a full-size dialog.
 - Tests mock Supabase: `app/lib/test/backend.ts` is a small stateful PostgREST and Storage behind the real route handlers and the real guard. Checking the pages in a real browser: #192.
+
+### Web admin stock and reports (#52)
+
+Code: pages `apps/admin/app/(dashboard)/stock/` (`stock-view.tsx`, `shopping-list/shopping-view.tsx`) and `reports/` (`reports-view.tsx`); endpoints `app/api/admin/stock/low`, `stock/shopping` and `reports`; logic in `app/lib/` (`stock/`, `reports/`, `csv.ts`, `download.ts`, `money/plain.ts`, `ui/print-*.tsx`); the print block is at the end of `app/globals.css`. No new dependency, no Supabase change: only the views `admin_low_stock` and `admin_shopping_list` (#17) and the functions `admin_profit_report` and `admin_profit_report_items` (#18), read with the user's token like the #51 endpoints.
+
+- Same requests and rules as the phone (#42, #43): `stock/lists.ts`, `stock/share-text.ts` and `reports/model.ts` are ported from `apps/mobile/src/admin/` with the test vectors copied. The stock views are read in pages of 1000 until a page has fewer rows. `GET /api/admin/reports?from=&to=&period=` validates the dates and the period itself (an invalid one sends nothing to the database), makes the three RPC calls (`range` totals, the chosen period, the items) and answers all three or one failure; `&part=chart` asks for the chart call only (used when only the period changes).
+- The pages only display the server's figures; the only arithmetic is the bar length (an integer percent). They load on open, on a changed range or period and on `Refresh`; no polling, and a late older answer is dropped. The chart is an SVG-bar table (the table is also its text view); there is no charting library.
+- CSV: `toCsv` in `app/lib/csv.ts` (UTF-8 without BOM, `,` and `
+
+`, quoting, a leading `'`on text that starts with`=`, `+`, `-`, `@`, tab or CR). The file is built in the browser from the rows on screen (a `Blob`and a temporary link), so it is exactly the table shown, in the order shown. Money comes as`<name>_pesewas`and`<name>_ghs` (`ghsPlain`, BigInt). File names carry the UTC date or the range.
+
+- Print: a `@media print` block hides the header (navigation, sign out), buttons, links between the stock pages and the range, period and sort controls (class `no-print`, plus the `button`, `input`, `label` and `fieldset` selectors) and shows a print header (`print-only`: title and `As of <UTC date>`, or the range and period).
+- Tests: `stock/stock.test.tsx`, `reports/reports.test.tsx`, `api/admin/reports-api.test.ts`, `app/lib/csv.test.ts`, `app/print-css.test.ts`, on the mocked Supabase of `app/lib/test/backend.ts` (extended with the two views and the two functions). Checking print preview, the real download, the clipboard and a 1000-day chart in a real browser: #193.
 
 ## Editor setup
 
