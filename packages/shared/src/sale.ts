@@ -31,6 +31,6 @@ export const RefundSchema = z.object({
   saleLineId: UuidSchema, // DB: sale_line_id
   quantity: PositiveQuantitySchema,
   reason: z.string().trim().min(1),
-  paymentMethod: PaymentMethodSchema, // DB: payment_method (refund payment)
+  paymentMethod: PaymentMethodSchema, // DB: refund_method (the refund payment)
 });
 export type Refund = z.infer<typeof RefundSchema>;

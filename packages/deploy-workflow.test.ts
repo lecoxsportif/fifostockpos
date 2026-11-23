@@ -60,6 +60,18 @@ describe("deploy-production workflow", () => {
     for (const step of ["pnpm lint", "pnpm typecheck", "pnpm test"])
       expect(ci).toContain(`run: ${step}`);
     expect(jobs["test-db"]).toContain("run: pnpm test:db");
+    // #55: schema check after the stack and pgTAP, with an install before it
+    const j = jobs["test-db"]!;
+    expect(j).toContain("run: pnpm install --frozen-lockfile");
+    expect(j.indexOf("run: supabase start")).toBeLessThan(
+      j.indexOf("run: pnpm test:db"),
+    );
+    expect(j.indexOf("run: pnpm test:db")).toBeLessThan(
+      j.indexOf("run: pnpm test:schema"),
+    );
+    expect(j.indexOf("run: pnpm install --frozen-lockfile")).toBeLessThan(
+      j.indexOf("run: pnpm test:schema"),
+    );
   });
 
   it("uses the production environment in the production job and nowhere else", () => {

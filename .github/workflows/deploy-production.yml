@@ -62,6 +62,13 @@ jobs:
       - name: pgTAP tests
         run: pnpm test:db
 
+      # Vitest and zod come from the install; this job had none before
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Shared schemas against the database
+        run: pnpm test:schema
+
   # Branch dry run: nothing here can reach production
   dry-run:
     name: dry run (local stack)
