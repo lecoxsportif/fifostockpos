@@ -45,6 +45,11 @@ export function TableView<T>({
   return (
     <>
       {table.sessionEnded ? <SessionEnded /> : null}
+      <div className="actions no-print">
+        <button type="button" onClick={table.reload}>
+          Refresh
+        </button>
+      </div>
       {table.forbidden ? (
         <p role="alert">You are not allowed to do this</p>
       ) : null}

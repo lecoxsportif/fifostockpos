@@ -21,10 +21,13 @@ export const store = {
   cookies: new Map<string, string>(),
   writes: [] as CookieWrite[],
   headers: new Headers(),
+  /** The addresses `useRouter().push` and `replace` were called with */
+  navigations: [] as string[],
 };
 
 export function resetStore(): void {
   store.cookies.clear();
+  store.navigations.length = 0;
   store.writes.length = 0;
   store.headers = new Headers();
 }
@@ -53,6 +56,11 @@ export const navigationMock = {
     throw new Redirect(url);
   },
   usePathname: () => store.headers.get("x-test-pathname") ?? "/",
+  useRouter: () => ({
+    push: (url: string) => void store.navigations.push(url),
+    replace: (url: string) => void store.navigations.push(url),
+    back: () => void store.navigations.push("back"),
+  }),
 };
 
 /** The URL a promise redirects to; fails if it does anything else. */

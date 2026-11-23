@@ -3,6 +3,9 @@ import FlagRecordPage from "../../(dashboard)/flags/[id]/page";
 import ApprovalsPage from "../../(dashboard)/approvals/page";
 import FlagsPage from "../../(dashboard)/flags/page";
 import ReportsPage from "../../(dashboard)/reports/page";
+import ItemsPage from "../../(dashboard)/items/page";
+import NewItemPage from "../../(dashboard)/items/new/page";
+import EditItemPage from "../../(dashboard)/items/[id]/page";
 import ShoppingListPage from "../../(dashboard)/stock/shopping-list/page";
 import StockPage from "../../(dashboard)/stock/page";
 import { signInUrl } from "../../lib/auth/safe-next";
@@ -39,6 +42,7 @@ afterEach(() => {
 });
 
 const FLAG_ID = newId();
+const ITEM_ID = "11111111-1111-4111-8111-111111111111";
 const SUBMISSION_ID = newId();
 
 const post = (path: string, body: unknown) =>
@@ -88,10 +92,84 @@ const ENDPOINTS: [string, () => Promise<Response>][] = [
     "POST /api/admin/flags/<id>/resolve",
     () => post(`/api/admin/flags/${FLAG_ID}/resolve`, { note: "ok" }),
   ],
+  ["GET /api/admin/items", () => fetch("/api/admin/items")],
+  [
+    "POST /api/admin/items",
+    () =>
+      post("/api/admin/items", {
+        id: ITEM_ID,
+        name: "Rice",
+        unit: "bag",
+        reorder_threshold: 1,
+        target_stock: 2,
+      }),
+  ],
+  [
+    "GET /api/admin/items/lookup",
+    () => fetch("/api/admin/items/lookup?barcode=123"),
+  ],
+  ["GET /api/admin/items/<id>", () => fetch(`/api/admin/items/${ITEM_ID}`)],
+  [
+    "PATCH /api/admin/items/<id>",
+    () =>
+      fetch(`/api/admin/items/${ITEM_ID}`, {
+        method: "PATCH",
+        body: JSON.stringify({ active: false }),
+      }),
+  ],
+  [
+    "GET /api/admin/items/<id>/stock",
+    () => fetch(`/api/admin/items/${ITEM_ID}/stock`),
+  ],
+  [
+    "GET /api/admin/items/<id>/batches",
+    () => fetch(`/api/admin/items/${ITEM_ID}/batches`),
+  ],
+  [
+    "GET /api/admin/items/<id>/batches/oldest",
+    () => fetch(`/api/admin/items/${ITEM_ID}/batches/oldest`),
+  ],
+  [
+    "POST /api/admin/batches/adjust",
+    () =>
+      post("/api/admin/batches/adjust", {
+        batch_id: ITEM_ID,
+        quantity_change: -1,
+        category: "damaged",
+        reason: "dropped",
+        adjustment_id: ITEM_ID,
+      }),
+  ],
+  ["GET /api/admin/shifts", () => fetch("/api/admin/shifts")],
+  ["GET /api/admin/shifts/cashiers", () => fetch("/api/admin/shifts/cashiers")],
+  ["GET /api/admin/shifts/<id>", () => fetch(`/api/admin/shifts/${ITEM_ID}`)],
+  [
+    "GET /api/admin/shifts/<id>/sales",
+    () => fetch(`/api/admin/shifts/${ITEM_ID}/sales`),
+  ],
+  [
+    "GET /api/admin/shifts/<id>/refunds",
+    () => fetch(`/api/admin/shifts/${ITEM_ID}/refunds`),
+  ],
+  ["GET /api/admin/users", () => fetch("/api/admin/users")],
+  [
+    "POST /api/admin/users (create)",
+    () =>
+      post("/api/admin/users", {
+        action: "create",
+        email: "a@x.com",
+        password: "longenough",
+        role: "buyer",
+      }),
+  ],
+  ["GET /api/admin/audit", () => fetch("/api/admin/audit")],
+  ["GET /api/admin/audit/<id>", () => fetch(`/api/admin/audit/${ITEM_ID}`)],
 ];
 
 const dataCalls = () =>
-  backend.fake.callsTo("rest").length + backend.fake.callsTo("sign").length;
+  backend.fake.callsTo("rest").length +
+  backend.fake.callsTo("sign").length +
+  backend.fake.callsTo("function").length;
 
 describe("the data endpoints: who may call them", () => {
   it.each(ENDPOINTS)(
@@ -152,6 +230,7 @@ describe("the data endpoints: who may call them", () => {
     const data = [
       ...backend.fake.callsTo("rest"),
       ...backend.fake.callsTo("sign"),
+      ...backend.fake.callsTo("function"),
     ];
     expect(data.length).toBeGreaterThan(5);
     for (const c of data) {
@@ -168,6 +247,13 @@ describe("the pages are behind the guard", () => {
     ["/stock", () => StockPage(), "/stock"],
     ["/stock/shopping-list", () => ShoppingListPage(), "/stock/shopping-list"],
     ["/reports", () => ReportsPage(), "/reports"],
+    ["/items", () => ItemsPage(), "/items"],
+    ["/items/new", () => NewItemPage(), "/items/new"],
+    [
+      "/items/<id>",
+      () => EditItemPage({ params: Promise.resolve({ id: ITEM_ID }) }),
+      `/items/${ITEM_ID}`,
+    ],
     [
       "/flags/<id>",
       () => FlagRecordPage({ params: Promise.resolve({ id: FLAG_ID }) }),
