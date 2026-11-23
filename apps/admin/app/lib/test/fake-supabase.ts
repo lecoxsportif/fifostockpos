@@ -15,7 +15,9 @@ export type Endpoint =
   /** Any other PostgREST read or rpc: tables and functions of the dashboard */
   | "rest"
   /** Storage: signing a private object */
-  | "sign";
+  | "sign"
+  /** An Edge Function (`/functions/v1/<name>`) */
+  | "function";
 
 export interface Call {
   endpoint: Endpoint;
@@ -58,6 +60,7 @@ function endpointOf(url: string): Endpoint {
   if (url.includes("/auth/v1/user")) return "user";
   if (url.includes("/rest/v1/")) return "rest";
   if (url.includes("/storage/v1/object/sign/")) return "sign";
+  if (url.includes("/functions/v1/")) return "function";
   throw new Error(`Unexpected request to ${url}`);
 }
 
@@ -127,6 +130,7 @@ export function installFakeSupabase(): FakeSupabase {
         return { status: 200, body: { email: fake.email } };
       case "rest":
       case "sign":
+      case "function":
         // The dashboard tests answer these with `on()`
         return { status: 404, body: { code: "PGRST000" } };
     }

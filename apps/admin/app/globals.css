@@ -335,6 +335,83 @@ input[type="radio"]:focus-visible,
   stroke-width: 2;
 }
 
+/* List tables (#53) */
+select {
+  display: block;
+  min-height: 40px;
+  min-width: 160px;
+  padding: 6px 8px;
+  border: 1px solid #555;
+  border-radius: 6px;
+  font: inherit;
+  background: #fff;
+  color: #111;
+}
+
+select:focus-visible,
+input[type="checkbox"]:focus-visible {
+  outline: 3px solid #0b57d0;
+  outline-offset: 2px;
+}
+
+label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+label.check input {
+  display: inline-block;
+  width: auto;
+  min-height: 0;
+}
+
+.sort-button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+}
+
+.sort-marker {
+  font-weight: 400;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+tr.row-flagged td {
+  background: #fff3cd;
+}
+
+tr.row-after td {
+  border-top: 0;
+}
+
+.confirm-box {
+  max-width: 560px;
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid #555;
+  border-radius: 6px;
+}
+
+.page-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 8px 0;
+}
+
 .print-only {
   display: none;
 }

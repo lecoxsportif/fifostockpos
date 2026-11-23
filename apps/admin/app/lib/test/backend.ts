@@ -9,8 +9,33 @@ import {
   type FakeSupabase,
 } from "./fake-supabase";
 import { store } from "./next-mocks";
+import { readTable, type Row } from "./postgrest";
 import { POST as actionRoute } from "../../api/admin/approvals/action/route";
 import { GET as approvalsRoute } from "../../api/admin/approvals/route";
+import { GET as auditRoute } from "../../api/admin/audit/route";
+import { GET as auditOneRoute } from "../../api/admin/audit/[id]/route";
+import { POST as adjustRoute } from "../../api/admin/batches/adjust/route";
+import {
+  GET as itemOneRoute,
+  PATCH as itemPatchRoute,
+} from "../../api/admin/items/[id]/route";
+import { GET as batchesRoute } from "../../api/admin/items/[id]/batches/route";
+import { GET as oldestRoute } from "../../api/admin/items/[id]/batches/oldest/route";
+import { GET as itemStockRoute } from "../../api/admin/items/[id]/stock/route";
+import { GET as lookupRoute } from "../../api/admin/items/lookup/route";
+import {
+  GET as itemsRoute,
+  POST as itemCreateRoute,
+} from "../../api/admin/items/route";
+import { GET as cashiersRoute } from "../../api/admin/shifts/cashiers/route";
+import { GET as shiftRefundsRoute } from "../../api/admin/shifts/[id]/refunds/route";
+import { GET as shiftSalesRoute } from "../../api/admin/shifts/[id]/sales/route";
+import { GET as shiftOneRoute } from "../../api/admin/shifts/[id]/route";
+import { GET as shiftsRoute } from "../../api/admin/shifts/route";
+import {
+  GET as usersRoute,
+  POST as usersActionRoute,
+} from "../../api/admin/users/route";
 import { GET as flagRoute } from "../../api/admin/flags/[id]/route";
 import { POST as resolveRoute } from "../../api/admin/flags/[id]/resolve/route";
 import { GET as flagsRoute } from "../../api/admin/flags/route";
@@ -174,6 +199,92 @@ export function shoppingRow(over: Partial<RawShopping> = {}): RawShopping {
   };
 }
 
+export interface RawUser {
+  id: string;
+  email: string;
+  role: "admin" | "buyer" | "cashier" | null;
+  active: boolean;
+  created_at: string | null;
+}
+
+export function userRow(over: Partial<RawUser> = {}): RawUser {
+  const id = over.id ?? newId();
+  return {
+    id,
+    email: `user-${id.slice(0, 8)}@example.test`,
+    role: "cashier",
+    active: true,
+    created_at: "2026-11-01T09:00:00+00:00",
+    ...over,
+  };
+}
+
+/** A row of `items` with its embedded creator, as PostgREST sends it. */
+export function itemRow(over: Row = {}): Row {
+  return {
+    id: newId(),
+    name: "Rice",
+    barcode: null,
+    unit: "50kg bag",
+    reorder_threshold: 5,
+    target_stock: 10,
+    active: true,
+    created_by: null,
+    creator: null,
+    ...over,
+  };
+}
+
+/** A row of `inventory_batches` with its embedded adjustments. */
+export function batchRow(over: Row = {}): Row {
+  return {
+    id: newId(),
+    item_id: "00000000-0000-4000-8000-000000000000",
+    cost_price: 400,
+    selling_price: 550,
+    quantity_purchased: 10,
+    quantity_remaining: 4,
+    status: "active",
+    approved_at: "2026-11-16T14:05:00+00:00",
+    stock_adjustments: [],
+    ...over,
+  };
+}
+
+/** A row of the view `admin_shifts`. */
+export function shiftRow(over: Row = {}): Row {
+  return {
+    id: newId(),
+    cashier_id: "c0ffee00-0000-4000-8000-000000000001",
+    opened_at: "2026-11-16T08:00:00+00:00",
+    closed_at: "2026-11-16T17:00:00+00:00",
+    opening_float: 5000,
+    expected_cash: 20000,
+    counted_cash: 20000,
+    cash_variance: 0,
+    card_total: 3000,
+    mobile_money_total: 1000,
+    recalculated_at: null,
+    ...over,
+  };
+}
+
+export function auditRow(over: Row = {}): Row {
+  return {
+    id: newId(),
+    actor_id: "a0a0a0a0-0000-4000-8000-000000000001",
+    actor_email: "admin@example.test",
+    action: "stock_adjusted",
+    target_type: "batch",
+    target_id: "1a2b3c4d-0000-4000-8000-000000000000",
+    target_email: null,
+    before: { quantity_remaining: 4 },
+    after: { quantity_remaining: 2 },
+    created_at: "2026-11-16T14:05:00+00:00",
+    ...over,
+  };
+}
+
 export interface Backend {
   fake: FakeSupabase;
   /** Pending submissions, in any order: the fake sorts them like the request asks */
@@ -197,6 +308,25 @@ export interface Backend {
     ((call: Call) => Answer | Promise<Answer | undefined> | undefined) | null;
   /** The calls to the app's own endpoints, as `METHOD path` */
   apiCalls: string[];
+  /** Rows of the tables and views the item, shift, user and audit pages read, as PostgREST sends them */
+  tables: {
+    items: Row[];
+    inventory_batches: Row[];
+    admin_shifts: Row[];
+    sales: Row[];
+    refunds: Row[];
+    profiles: Row[];
+    admin_audit_log: Row[];
+  };
+  /** The users the `admin-users` function lists, and the id of the signed-in Admin */
+  users: RawUser[];
+  selfId: string;
+  /** The calls made to the function, newest last (a password is in `body`: tests never print it) */
+  functionCalls: { name: string; body: Record<string, unknown> }[];
+  /** Writes to tables (`POST`, `PATCH`) and every request that was not a GET */
+  writes: { method: string; table: string; body: Record<string, unknown> }[];
+  /** Adjustment ids already applied (the function is idempotent on `adjustment_id`) */
+  adjustmentIds: Set<string>;
 }
 
 function parseRange(params: URLSearchParams) {
@@ -227,12 +357,167 @@ export function installBackend(): Backend {
       fake.callsTo("rest").map((c) => c.url.split("/rest/v1/")[1] ?? ""),
     override: null,
     apiCalls: [],
+    tables: {
+      items: [],
+      inventory_batches: [],
+      admin_shifts: [],
+      sales: [],
+      refunds: [],
+      profiles: [],
+      admin_audit_log: [],
+    },
+    users: [],
+    selfId: "00000000-0000-4000-8000-0000000000ad",
+    functionCalls: [],
+    writes: [],
+    adjustmentIds: new Set(),
   };
 
   /** The override's answer; a promise that resolves to nothing falls through to the built-in answer */
   const overridden = async (call: Call): Promise<Answer | undefined> => {
     const custom = backend.override?.(call);
     return custom === undefined ? undefined : await custom;
+  };
+
+  const duplicateBarcode = (barcode: unknown, except: unknown) =>
+    typeof barcode === "string" &&
+    backend.tables.items.some((r) => r.barcode === barcode && r.id !== except);
+
+  const writeItem = (call: Call, q: URLSearchParams): Answer => {
+    const body = (call.body ?? {}) as Row;
+    if (call.method === "POST") {
+      if (
+        duplicateBarcode(body.barcode, body.id) ||
+        backend.tables.items.some((r) => r.id === body.id)
+      )
+        return { status: 409, body: { code: "23505" } };
+      const row = itemRow({
+        barcode: null,
+        ...body,
+        created_by: backend.selfId,
+        creator: { role: "admin" },
+      });
+      backend.tables.items.push(row);
+      return { status: 201, body: [row] };
+    }
+    const id = q.get("id")?.slice(3);
+    const row = backend.tables.items.find((r) => r.id === id);
+    if (!row) return { status: 200, body: [] };
+    if (duplicateBarcode(body.barcode, row.id))
+      return { status: 409, body: { code: "23505" } };
+    Object.assign(row, body);
+    return { status: 200, body: [row] };
+  };
+
+  /** The rule of #14 after a change: the oldest approved batch with stock is active. */
+  const settle = (itemId: unknown) => {
+    const batches = backend.tables.inventory_batches
+      .filter((b) => b.item_id === itemId)
+      .sort((a, b) =>
+        String(a.approved_at ?? "￿").localeCompare(
+          String(b.approved_at ?? "￿"),
+        ),
+      );
+    let activeSeen = false;
+    for (const b of batches) {
+      if (b.quantity_remaining === 0) b.status = "depleted";
+      else if (b.approved_at !== null && !activeSeen) {
+        b.status = "active";
+        activeSeen = true;
+      } else b.status = "queued";
+    }
+  };
+
+  const adjustStock = (body: Record<string, unknown>): Answer => {
+    const batch = backend.tables.inventory_batches.find(
+      (b) => b.id === body.batch_id,
+    );
+    if (!batch) return { status: 500, body: { code: "P0002" } };
+    if (backend.adjustmentIds.has(String(body.adjustment_id)))
+      return { status: 200, body: null };
+    if (batch.approved_at === null)
+      return { status: 500, body: { code: "55000" } };
+    const next =
+      Number(batch.quantity_remaining) + Number(body.quantity_change);
+    if (next < 0 || next > Number(batch.quantity_purchased))
+      return { status: 400, body: { code: "23514" } };
+    backend.adjustmentIds.add(String(body.adjustment_id));
+    batch.quantity_remaining = next;
+    (batch.stock_adjustments as Row[]).unshift({
+      id: body.adjustment_id,
+      quantity_change: body.quantity_change,
+      category: body.category,
+      reason: body.reason,
+      adjusted_by: "1a2b3c4d-0000-4000-8000-000000000000",
+      created_at: new Date().toISOString(),
+    });
+    settle(batch.item_id);
+    return { status: 200, body: null };
+  };
+
+  const answerFunction = (call: Call): Answer => {
+    const body = (call.body ?? {}) as Record<string, unknown>;
+    backend.functionCalls.push({
+      name: decodeURIComponent(call.url.split("/functions/v1/")[1] ?? ""),
+      body,
+    });
+    const err = (status: number, code: string): Answer => ({
+      status,
+      body: { code, message: code },
+    });
+    const sortedUsers = () =>
+      [...backend.users].sort(
+        (a, b) => Number(b.active) - Number(a.active) || cmp(a.email, b.email),
+      );
+    const user = backend.users.find((u) => u.id === body.id);
+    const activeAdmins = backend.users.filter(
+      (u) => u.role === "admin" && u.active,
+    );
+    switch (body.action) {
+      case "list":
+        return {
+          status: 200,
+          body: { users: sortedUsers().slice(0, 200), self: backend.selfId },
+        };
+      case "create": {
+        const email = String(body.email).trim().toLowerCase();
+        if (backend.users.some((u) => u.email === email))
+          return err(409, "email_exists");
+        if (String(body.password).length < 8) return err(400, "weak_password");
+        const made = userRow({
+          email,
+          role: body.role as RawUser["role"],
+        });
+        backend.users.push(made);
+        return {
+          status: 200,
+          body: { id: made.id, email: made.email, role: made.role },
+        };
+      }
+      case "reset_password":
+        if (!user) return err(404, "not_found");
+        if (String(body.password).length < 8) return err(400, "weak_password");
+        return { status: 200, body: { id: user.id } };
+      case "set_role":
+      case "set_active": {
+        if (!user) return err(404, "not_found");
+        if (user.id === backend.selfId) return err(409, "cannot_modify_self");
+        const losesAdmin =
+          user.role === "admin" &&
+          user.active &&
+          activeAdmins.length === 1 &&
+          (body.action === "set_role" ? body.role !== "admin" : !body.active);
+        if (losesAdmin) return err(409, "last_admin");
+        if (body.action === "set_role")
+          user.role = body.role as RawUser["role"];
+        else user.active = body.active === true;
+        return {
+          status: 200,
+          body: { id: user.id, role: user.role, active: user.active },
+        };
+      }
+    }
+    return err(400, "invalid_action");
   };
 
   const answerRest = (call: Call): Answer => {
@@ -256,6 +541,7 @@ export function installBackend(): Backend {
           f.resolution_note = String(body.note);
         }
       }
+      if (name === "adjust_stock") return adjustStock(body);
       if (name === "admin_profit_report")
         return {
           status: 200,
@@ -340,6 +626,17 @@ export function installBackend(): Backend {
         return { status: 416, body: { code: "PGRST103" } };
       return { status: 200, body: rows.slice(offset, offset + limit) };
     }
+    if (table in backend.tables && !(table === "refunds" && q.has("id"))) {
+      const rows = backend.tables[table as keyof Backend["tables"]];
+      if (call.method === "GET") return readTable(rows, q, call.headers.Prefer);
+      backend.writes.push({
+        method: call.method,
+        table,
+        body: (call.body ?? {}) as Record<string, unknown>,
+      });
+      if (table === "items") return writeItem(call, q);
+      return { status: 405, body: { code: "42501" } };
+    }
     // sale_lines, refunds, shifts: a record by id
     const id = q.get("id")?.slice(3) ?? "";
     const row = backend.records.get(`${table}:${id}`);
@@ -361,6 +658,11 @@ export function installBackend(): Backend {
   };
   fake.on("sign", async (call) => (await overridden(call)) ?? answerSign(call));
 
+  fake.on(
+    "function",
+    async (call) => (await overridden(call)) ?? answerFunction(call),
+  );
+
   type Handler = (
     request: Request,
     ctx: { params: Promise<{ id: string }> },
@@ -377,6 +679,46 @@ export function installBackend(): Backend {
       return () => lowStockRoute();
     if (p === "/api/admin/stock/shopping" && method === "GET")
       return () => shoppingRoute();
+    if (p === "/api/admin/items" && method === "GET")
+      return (r) => itemsRoute(r);
+    if (p === "/api/admin/items" && method === "POST")
+      return (r) => itemCreateRoute(r);
+    if (p === "/api/admin/items/lookup" && method === "GET")
+      return (r) => lookupRoute(r);
+    if (p === "/api/admin/batches/adjust" && method === "POST")
+      return (r) => adjustRoute(r);
+    const itemSub = /^\/api\/admin\/items\/([^/]+)(\/.*)?$/.exec(p);
+    if (itemSub) {
+      const sub = itemSub[2] ?? "";
+      if (sub === "" && method === "GET")
+        return (r, ctx) => itemOneRoute(r, ctx);
+      if (sub === "" && method === "PATCH")
+        return (r, ctx) => itemPatchRoute(r, ctx);
+      if (sub === "/stock" && method === "GET")
+        return (r, ctx) => itemStockRoute(r, ctx);
+      if (sub === "/batches" && method === "GET")
+        return (r, ctx) => batchesRoute(r, ctx);
+      if (sub === "/batches/oldest" && method === "GET")
+        return (r, ctx) => oldestRoute(r, ctx);
+    }
+    if (p === "/api/admin/shifts" && method === "GET")
+      return (r) => shiftsRoute(r);
+    if (p === "/api/admin/shifts/cashiers" && method === "GET")
+      return () => cashiersRoute();
+    const shiftSub = /^\/api\/admin\/shifts\/([^/]+)(\/.*)?$/.exec(p);
+    if (shiftSub && method === "GET") {
+      const sub = shiftSub[2] ?? "";
+      if (sub === "") return (r, ctx) => shiftOneRoute(r, ctx);
+      if (sub === "/sales") return (r, ctx) => shiftSalesRoute(r, ctx);
+      if (sub === "/refunds") return (r, ctx) => shiftRefundsRoute(r, ctx);
+    }
+    if (p === "/api/admin/users" && method === "GET") return () => usersRoute();
+    if (p === "/api/admin/users" && method === "POST")
+      return (r) => usersActionRoute(r);
+    if (p === "/api/admin/audit" && method === "GET")
+      return (r) => auditRoute(r);
+    const auditOne = /^\/api\/admin\/audit\/([^/]+)$/.exec(p);
+    if (auditOne && method === "GET") return (r, ctx) => auditOneRoute(r, ctx);
     if (p === "/api/admin/reports" && method === "GET")
       return (r) => reportsRoute(r);
     if (p === "/api/admin/flags" && method === "GET")

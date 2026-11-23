@@ -15,7 +15,7 @@ const KINDS: readonly string[] = [
  * The session cookies travel by themselves; the browser never holds a token.
  */
 export async function callApi<T>(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   path: string,
   body?: unknown,
 ): Promise<ApiResult<T>> {

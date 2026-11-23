@@ -1,6 +1,11 @@
 import { requireAdmin } from "../auth/access";
 import { ADMIN_ONLY_PATH, UNAVAILABLE_PATH } from "../auth/constants";
-import { restCall, storageBase, storageSignCall } from "../auth/supabase";
+import {
+  functionCall,
+  restCall,
+  storageBase,
+  storageSignCall,
+} from "../auth/supabase";
 import { ApiFail, FAIL_STATUS, badResponse, fail, type Fail } from "./types";
 
 /** The path of Next's redirect error (`NEXT_REDIRECT;replace;<url>;307;`), or null. */
@@ -68,6 +73,43 @@ export async function rpc(
   body: unknown,
 ): Promise<Answer> {
   return checked(await restCall(token, "POST", `rpc/${name}`, { body }));
+}
+
+/** A write with `PATCH`; `Prefer: return=representation` makes the answer hold the row. */
+export async function patch(
+  token: string,
+  path: string,
+  body: unknown,
+): Promise<Answer> {
+  return checked(
+    await restCall(token, "PATCH", path, {
+      body,
+      headers: { Prefer: "return=representation" },
+    }),
+  );
+}
+
+/** A write with `POST` to a table; the answer holds the new row. */
+export async function insert(
+  token: string,
+  path: string,
+  body: unknown,
+): Promise<Answer> {
+  return checked(
+    await restCall(token, "POST", path, {
+      body,
+      headers: { Prefer: "return=representation" },
+    }),
+  );
+}
+
+/** Calls an Edge Function: its `{ code }` error body becomes the failure's code. */
+export async function callFunction(
+  token: string,
+  name: string,
+  body: unknown,
+): Promise<Answer> {
+  return checked(await functionCall(token, name, body));
 }
 
 /** A signed URL for a private Storage object; the caller never logs it. */

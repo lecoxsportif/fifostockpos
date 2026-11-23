@@ -202,7 +202,7 @@ export interface DataReply {
 /** `null`: no answer (network error or timeout). */
 export async function restCall(
   accessToken: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   path: string,
   opts: { body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<DataReply | null> {
@@ -211,6 +211,23 @@ export async function restCall(
       bearer: accessToken,
       body: opts.body,
       headers: opts.headers,
+      timeoutMs: DATA_TIMEOUT_MS,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Posts to an Edge Function with the user's own token and the anon key. `null`: no answer. */
+export async function functionCall(
+  accessToken: string,
+  name: string,
+  body: unknown,
+): Promise<DataReply | null> {
+  try {
+    return await call("POST", `/functions/v1/${encodeURIComponent(name)}`, {
+      bearer: accessToken,
+      body,
       timeoutMs: DATA_TIMEOUT_MS,
     });
   } catch {
