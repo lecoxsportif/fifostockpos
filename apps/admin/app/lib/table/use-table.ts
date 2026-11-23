@@ -45,38 +45,46 @@ export interface TableOptions {
   spec: TableSpec;
   /** The names of the filters kept in the address */
   filters: readonly string[];
+  /** Put before `sort`, `dir`, `page` and the filters in the address, for a second table on a page */
+  prefix?: string;
 }
 
 /** Sort, filter and page of a table from the address; the common part of both table hooks. */
-function useTableAddress({ spec, filters }: TableOptions) {
+function useTableAddress({ spec, filters, prefix = "" }: TableOptions) {
   const url = useUrlState();
   const state = useMemo(
-    () => parseTableState(url.params, spec),
-    [url.params, spec],
+    () =>
+      parseTableState({ get: (n: string) => url.params.get(prefix + n) }, spec),
+    [url.params, spec, prefix],
   );
   const values = useMemo(() => {
     const out: Record<string, string> = {};
-    for (const f of filters) out[f] = url.params.get(f) ?? "";
+    for (const f of filters) out[f] = url.params.get(prefix + f) ?? "";
     return out;
-  }, [url.params, filters]);
+  }, [url.params, filters, prefix]);
   const filtered = filters.some((f) => values[f] !== "");
 
   const sortBy = (key: string) => {
     const n = nextSort(state, key);
-    url.update({ sort: n.sort, dir: n.dir, page: null });
+    url.update({
+      [prefix + "sort"]: n.sort,
+      [prefix + "dir"]: n.dir,
+      [prefix + "page"]: null,
+    });
   };
   const setFilters = (patch: Record<string, string>) => {
-    const p: Record<string, string | null> = { page: null };
-    for (const [k, v] of Object.entries(patch)) p[k] = v === "" ? null : v;
+    const p: Record<string, string | null> = { [prefix + "page"]: null };
+    for (const [k, v] of Object.entries(patch))
+      p[prefix + k] = v === "" ? null : v;
     url.update(p);
   };
   const clearFilters = () => {
-    const p: Record<string, string | null> = { page: null };
-    for (const f of filters) p[f] = null;
+    const p: Record<string, string | null> = { [prefix + "page"]: null };
+    for (const f of filters) p[prefix + f] = null;
     url.update(p);
   };
   const goTo = (page: number) =>
-    url.update({ page: page <= 1 ? null : String(page) });
+    url.update({ [prefix + "page"]: page <= 1 ? null : String(page) });
   return {
     url,
     state,
@@ -162,7 +170,10 @@ export function useTable<T>(
         shownKey = `${endpoint}?${q.toString()}`;
         skip.current = shownKey;
         urlRef.current.update(
-          { page: d.page <= 1 ? null : String(d.page) },
+          {
+            [(options.prefix ?? "") + "page"]:
+              d.page <= 1 ? null : String(d.page),
+          },
           true,
         );
       }
@@ -176,7 +187,7 @@ export function useTable<T>(
       setFailure(null);
       setSessionEnded(false);
     },
-    [endpoint],
+    [endpoint, options.prefix],
   );
 
   useEffect(() => {

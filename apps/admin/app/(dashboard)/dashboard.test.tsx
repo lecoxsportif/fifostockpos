@@ -15,8 +15,8 @@ vi.mock(
 );
 vi.mock("../lib/auth/access", () => ({ requireAdmin: vi.fn() }));
 
-// Approvals and Flags (#51), Stock and Reports (#52), Items (#53) have real pages
-const REAL = ["Approvals", "Flags", "Stock", "Reports", "Items"];
+// Approvals and Flags (#51), Stock and Reports (#52), Items and Shifts (#53) have real pages
+const REAL = ["Approvals", "Flags", "Stock", "Reports", "Items", "Shifts"];
 const TOKEN = "SECRET-ACCESS-TOKEN-VALUE";
 const requireAdminMock = vi.mocked(requireAdmin);
 
@@ -52,6 +52,7 @@ describe("the dashboard pages", () => {
         "./items/new/page.tsx",
         "./items/[id]/page.tsx",
         "./items/[id]/batches/page.tsx",
+        "./shifts/[id]/page.tsx",
         ...NAV_ITEMS.map((i) => `.${i.href}/page.tsx`),
       ].sort(),
     );

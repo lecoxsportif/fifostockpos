@@ -6,6 +6,8 @@ import ReportsPage from "../../(dashboard)/reports/page";
 import ItemsPage from "../../(dashboard)/items/page";
 import NewItemPage from "../../(dashboard)/items/new/page";
 import EditItemPage from "../../(dashboard)/items/[id]/page";
+import ShiftsPage from "../../(dashboard)/shifts/page";
+import ShiftPage from "../../(dashboard)/shifts/[id]/page";
 import BatchesPage from "../../(dashboard)/items/[id]/batches/page";
 import ShoppingListPage from "../../(dashboard)/stock/shopping-list/page";
 import StockPage from "../../(dashboard)/stock/page";
@@ -249,6 +251,12 @@ describe("the pages are behind the guard", () => {
     ["/stock/shopping-list", () => ShoppingListPage(), "/stock/shopping-list"],
     ["/reports", () => ReportsPage(), "/reports"],
     ["/items", () => ItemsPage(), "/items"],
+    ["/shifts", () => ShiftsPage(), "/shifts"],
+    [
+      "/shifts/<id>",
+      () => ShiftPage({ params: Promise.resolve({ id: ITEM_ID }) }),
+      `/shifts/${ITEM_ID}`,
+    ],
     [
       "/items/<id>/batches",
       () => BatchesPage({ params: Promise.resolve({ id: ITEM_ID }) }),

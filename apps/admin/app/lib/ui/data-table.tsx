@@ -27,10 +27,12 @@ export function TableView<T>({
   empty,
   rowClass,
   after,
+  retryLabel = "Try again",
+  refreshLabel = "Refresh",
 }: {
   table: TableController<T>;
   columns: Column<T>[];
-  rowKey: (row: T) => string;
+  rowKey: (row: T, index: number) => string;
   /** The accessible name of the table */
   label: string;
   /** `Could not load ...` */
@@ -40,6 +42,10 @@ export function TableView<T>({
   rowClass?: (row: T) => string | undefined;
   /** A full-width row under a row (a history, a form) */
   after?: (row: T) => ReactNode;
+  /** The text of the button after a failed first load */
+  retryLabel?: string;
+  /** The text of the button that loads the same rows again */
+  refreshLabel?: string;
 }) {
   const { state } = table;
   return (
@@ -47,7 +53,7 @@ export function TableView<T>({
       {table.sessionEnded ? <SessionEnded /> : null}
       <div className="actions no-print">
         <button type="button" onClick={table.reload}>
-          Refresh
+          {refreshLabel}
         </button>
       </div>
       {table.forbidden ? (
@@ -60,7 +66,7 @@ export function TableView<T>({
         <div>
           <p role="alert">{failText}</p>
           <button type="button" onClick={table.retry} className="no-print">
-            Try again
+            {retryLabel}
           </button>
         </div>
       ) : null}
@@ -124,8 +130,8 @@ export function TableView<T>({
                     </tr>
                   </thead>
                   <tbody>
-                    {table.rows.map((row) => (
-                      <Fragment key={rowKey(row)}>
+                    {table.rows.map((row, i) => (
+                      <Fragment key={rowKey(row, i)}>
                         <tr className={rowClass?.(row)}>
                           {columns.map((c) => (
                             <td key={c.header}>{c.cell(row)}</td>
