@@ -11,6 +11,8 @@ import ShiftPage from "../../(dashboard)/shifts/[id]/page";
 import UsersPage from "../../(dashboard)/users/page";
 import NewUserPage from "../../(dashboard)/users/new/page";
 import UserPage from "../../(dashboard)/users/[id]/page";
+import AuditPage from "../../(dashboard)/audit/page";
+import AuditEntryPage from "../../(dashboard)/audit/[id]/page";
 import BatchesPage from "../../(dashboard)/items/[id]/batches/page";
 import ShoppingListPage from "../../(dashboard)/stock/shopping-list/page";
 import StockPage from "../../(dashboard)/stock/page";
@@ -255,6 +257,12 @@ describe("the pages are behind the guard", () => {
     ["/reports", () => ReportsPage(), "/reports"],
     ["/items", () => ItemsPage(), "/items"],
     ["/shifts", () => ShiftsPage(), "/shifts"],
+    ["/audit", () => AuditPage(), "/audit"],
+    [
+      "/audit/<id>",
+      () => AuditEntryPage({ params: Promise.resolve({ id: ITEM_ID }) }),
+      `/audit/${ITEM_ID}`,
+    ],
     ["/users", () => UsersPage(), "/users"],
     ["/users/new", () => NewUserPage(), "/users/new"],
     [

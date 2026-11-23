@@ -1,5 +1,5 @@
 import { isUuid, read } from "../data/server";
-import { parseTableState, type TableSpec } from "../table/params";
+import { parseTableState } from "../table/params";
 import { pagedRead, type Paged } from "../table/server";
 import {
   AUDIT_ACTIONS,
@@ -9,19 +9,7 @@ import {
   type AuditAction,
   type AuditRow,
 } from "./model";
-
-export const AUDIT_SPEC: TableSpec = {
-  sorts: {
-    time: { columns: ["created_at"] },
-    actor: { columns: ["actor_email", "actor_id"] },
-    action: { columns: ["action"] },
-    target: { columns: ["target_type", "target_email", "target_id"] },
-  },
-  defaultSort: "time",
-  defaultDir: "desc",
-};
-
-export const AUDIT_FILTERS = ["action"] as const;
+import { AUDIT_SPEC } from "./spec";
 
 /** One page of the audit log (a GET only); the query comes from the browser. */
 export async function listAudit(

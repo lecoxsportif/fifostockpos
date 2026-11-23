@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requireAdmin } from "../lib/auth/access";
@@ -15,16 +15,6 @@ vi.mock(
 );
 vi.mock("../lib/auth/access", () => ({ requireAdmin: vi.fn() }));
 
-// Approvals and Flags (#51), Stock and Reports (#52), Items, Shifts and Users (#53) have real pages
-const REAL = [
-  "Approvals",
-  "Flags",
-  "Stock",
-  "Reports",
-  "Items",
-  "Shifts",
-  "Users",
-];
 const TOKEN = "SECRET-ACCESS-TOKEN-VALUE";
 const requireAdminMock = vi.mocked(requireAdmin);
 
@@ -63,6 +53,7 @@ describe("the dashboard pages", () => {
         "./shifts/[id]/page.tsx",
         "./users/new/page.tsx",
         "./users/[id]/page.tsx",
+        "./audit/[id]/page.tsx",
         ...NAV_ITEMS.map((i) => `.${i.href}/page.tsx`),
       ].sort(),
     );
@@ -82,21 +73,6 @@ describe("the dashboard pages", () => {
     const Home = pageModules["./page.tsx"].default;
     await expect(Home({})).rejects.toMatchObject({ url: "/approvals" });
   });
-
-  // Approvals and Flags (#51), Stock and Reports (#52) have real pages: see their own tests
-  it.each(NAV_ITEMS.filter((i) => !REAL.includes(i.name)))(
-    "$name is a placeholder with a heading and Coming soon.",
-    async ({ name, href }) => {
-      const Page = pageModules[`.${href}/page.tsx`].default;
-      const { container } = render(await Page({}));
-      expect(
-        screen.getByRole("heading", { level: 1, name }),
-      ).toBeInTheDocument();
-      expect(screen.getByText("Coming soon.")).toBeInTheDocument();
-      expect(container.textContent).toBe(`${name}Coming soon.`);
-      expect(container.innerHTML).not.toContain(TOKEN);
-    },
-  );
 });
 
 describe("the dashboard layout", () => {
@@ -158,6 +134,13 @@ describe("the dashboard layout", () => {
     ["/reports", "Reports"],
     ["/flags", "Flags"],
     ["/flags/00000001-0000-4000-8000-000000000000", "Flags"],
+    ["/items/new", "Items"],
+    ["/items/00000001-0000-4000-8000-000000000000", "Items"],
+    ["/items/00000001-0000-4000-8000-000000000000/batches", "Items"],
+    ["/shifts/00000001-0000-4000-8000-000000000000", "Shifts"],
+    ["/users/new", "Users"],
+    ["/users/00000001-0000-4000-8000-000000000000", "Users"],
+    ["/audit/00000001-0000-4000-8000-000000000000", "Audit"],
   ])("on %s only %s is current", async (path, name) => {
     await renderLayout(path);
     const current = screen
@@ -205,18 +188,12 @@ describe("the dashboard layout", () => {
   });
 
   it("has a Sign out button on every page", async () => {
-    for (const { href } of NAV_ITEMS.filter((i) => !REAL.includes(i.name))) {
-      const Page = pageModules[`.${href}/page.tsx`].default;
-      const Layout = (
-        (await import("./layout")) as {
-          default: AsyncComponent<{ children: ReactNode }>;
-        }
-      ).default;
-      render(await Layout({ children: await Page({}) }));
+    for (const { href } of NAV_ITEMS) {
+      await renderLayout(href);
       expect(screen.getAllByRole("button", { name: "Sign out" })).toHaveLength(
         1,
       );
-      document.body.innerHTML = "";
+      cleanup();
     }
   });
 });
