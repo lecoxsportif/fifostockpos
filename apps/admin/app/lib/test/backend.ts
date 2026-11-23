@@ -15,6 +15,9 @@ import { GET as flagRoute } from "../../api/admin/flags/[id]/route";
 import { POST as resolveRoute } from "../../api/admin/flags/[id]/resolve/route";
 import { GET as flagsRoute } from "../../api/admin/flags/route";
 import { POST as photoRoute } from "../../api/admin/photo/route";
+import { GET as reportsRoute } from "../../api/admin/reports/route";
+import { GET as lowStockRoute } from "../../api/admin/stock/low/route";
+import { GET as shoppingRoute } from "../../api/admin/stock/shopping/route";
 
 // A mocked Supabase for the dashboard pages: a small stateful PostgREST and Storage on top of
 // the fake of `fake-supabase.ts`, and the app's own `/api/admin/...` route handlers in front of it.
@@ -108,11 +111,79 @@ export function flag(over: Partial<RawFlag> = {}): RawFlag {
   };
 }
 
+/** A row of the view `admin_low_stock`, as PostgREST sends it. */
+export interface RawLow {
+  id: string;
+  name: string;
+  unit: string;
+  total_stock: number;
+  reorder_threshold: number;
+}
+
+/** A row of the view `admin_shopping_list`. */
+export interface RawShopping {
+  id: string;
+  name: string;
+  unit: string;
+  total_stock: number;
+  target_stock: number;
+  quantity_needed: number;
+}
+
+export type RawRow = Record<string, unknown>;
+
+/** The #18 worked example: revenue 1940, cogs 1250, profit 690, margin 35.6. */
+export function reportRow(over: RawRow = {}): RawRow {
+  return {
+    period_start: "2026-11-01",
+    period_end: "2026-11-30",
+    gross_sales: 2000,
+    refunds: 60,
+    revenue: 1940,
+    revenue_cash: 1200,
+    revenue_card: 540,
+    revenue_mobile_money: 200,
+    cogs: 1250,
+    gross_profit: 690,
+    margin_percent: 35.6,
+    oversold_units: 0,
+    ...over,
+  };
+}
+
+export function lowRow(over: Partial<RawLow> = {}): RawLow {
+  return {
+    id: newId(),
+    name: "Rice",
+    unit: "50kg bag",
+    total_stock: 3,
+    reorder_threshold: 5,
+    ...over,
+  };
+}
+
+export function shoppingRow(over: Partial<RawShopping> = {}): RawShopping {
+  return {
+    id: newId(),
+    name: "Rice",
+    unit: "50kg bag",
+    total_stock: 4,
+    target_stock: 10,
+    quantity_needed: 6,
+    ...over,
+  };
+}
+
 export interface Backend {
   fake: FakeSupabase;
   /** Pending submissions, in any order: the fake sorts them like the request asks */
   submissions: RawSubmission[];
   flags: RawFlag[];
+  /** Rows of the views `admin_low_stock` and `admin_shopping_list`, in any order */
+  lowStock: RawLow[];
+  shopping: RawShopping[];
+  /** What the profit report functions answer: `range` totals, the period rows, the items */
+  report: { totals: RawRow; chart: RawRow[]; items: RawRow[] };
   /** The record each flag points at, by `<table>:<id>`, as PostgREST would answer it */
   records: Map<string, unknown>;
   /** Rows of the requests the fake answered, newest last */
@@ -146,6 +217,9 @@ export function installBackend(): Backend {
     fake,
     submissions: [],
     flags: [],
+    lowStock: [],
+    shopping: [],
+    report: { totals: reportRow(), chart: [], items: [] },
     records: new Map(),
     rpcCalls: [],
     signs: [],
@@ -182,7 +256,28 @@ export function installBackend(): Backend {
           f.resolution_note = String(body.note);
         }
       }
+      if (name === "admin_profit_report")
+        return {
+          status: 200,
+          body:
+            body.period === "range"
+              ? [backend.report.totals]
+              : backend.report.chart,
+        };
+      if (name === "admin_profit_report_items")
+        return { status: 200, body: backend.report.items };
       return { status: 200, body: null };
+    }
+    if (table === "admin_low_stock" || table === "admin_shopping_list") {
+      const source: Array<{ name: string; id: string }> =
+        table === "admin_low_stock" ? backend.lowStock : backend.shopping;
+      const rows = [...source].sort(
+        (a, b) => cmp(a.name, b.name) || cmp(a.id, b.id),
+      );
+      const { limit, offset } = parseRange(q);
+      if (offset > 0 && offset >= rows.length)
+        return { status: 416, body: { code: "PGRST103" } };
+      return { status: 200, body: rows.slice(offset, offset + limit) };
     }
     if (table === "purchase_submissions") {
       const id = q.get("id");
@@ -278,6 +373,12 @@ export function installBackend(): Backend {
       return (r) => actionRoute(r);
     if (p === "/api/admin/photo" && method === "POST")
       return (r) => photoRoute(r);
+    if (p === "/api/admin/stock/low" && method === "GET")
+      return () => lowStockRoute();
+    if (p === "/api/admin/stock/shopping" && method === "GET")
+      return () => shoppingRoute();
+    if (p === "/api/admin/reports" && method === "GET")
+      return (r) => reportsRoute(r);
     if (p === "/api/admin/flags" && method === "GET")
       return (r) => flagsRoute(r);
     const resolve = /^\/api\/admin\/flags\/([^/]+)\/resolve$/.exec(p);

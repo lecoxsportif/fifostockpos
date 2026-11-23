@@ -12,7 +12,7 @@ export default async function DashboardLayout({
   const { email } = await requireAdmin();
   return (
     <div>
-      <header>
+      <header className="no-print">
         <MainNav />
         {email && <p>{email}</p>}
         <SignOutButton />
