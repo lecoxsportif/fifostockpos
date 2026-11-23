@@ -1,11 +1,7 @@
 import { requireAdmin } from "../../lib/auth/access";
+import { UsersView } from "./users-view";
 
 export default async function UsersPage() {
   await requireAdmin();
-  return (
-    <main>
-      <h1>Users</h1>
-      <p>Coming soon.</p>
-    </main>
-  );
+  return <UsersView />;
 }

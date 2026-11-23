@@ -323,6 +323,13 @@ export function useClientTable<T>(
   const total = sorted.length;
   const pages = pageCount(total);
   const page = Math.min(state.page, pages);
+  // A page past the end (a link kept after rows were removed): show the last and fix the address
+  const urlUpdate = a.url.update;
+  const pageKey = (options.prefix ?? "") + "page";
+  useEffect(() => {
+    if (all !== null && state.page > pages)
+      urlUpdate({ [pageKey]: pages <= 1 ? null : String(pages) }, true);
+  }, [all, state.page, pages, urlUpdate, pageKey]);
   const rows = sorted.slice(
     (page - 1) * TABLE_PAGE_SIZE,
     page * TABLE_PAGE_SIZE,

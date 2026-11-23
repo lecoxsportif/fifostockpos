@@ -44,6 +44,8 @@ export interface SuiteConfig {
   defaultSort: { header: string; dir: "ascending" | "descending" };
   /** How to read the Supabase reads: the part of the address that holds the table's request */
   restTable: string;
+  /** The rows are sorted, filtered and paged in the browser: the endpoint is asked once */
+  clientSide?: boolean;
 }
 
 const MARKER = / \((ascending|descending)\)$/;
@@ -206,16 +208,18 @@ export function runTableSuite(cfg: SuiteConfig): void {
       await next();
       expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
       expect(th(cfg.columns[0]!.header)).toHaveAttribute("aria-sort", sorted!);
-      const read = backend
-        .restPaths()
-        .filter((p) => p.startsWith(cfg.restTable))
-        .at(-1)!;
-      expect(read).toContain(cfg.filter.sent);
-      expect(read).toContain("limit=25&offset=25");
-      expect(read).toMatch(/order=[^&]*\.(asc|desc)\./);
-      const api = backend.apiCalls.at(-1)!;
-      expect(api).toContain("page=2");
-      expect(api).toContain(`sort=`);
+      if (!cfg.clientSide) {
+        const read = backend
+          .restPaths()
+          .filter((p) => p.startsWith(cfg.restTable))
+          .at(-1)!;
+        expect(read).toContain(cfg.filter.sent);
+        expect(read).toContain("limit=25&offset=25");
+        expect(read).toMatch(/order=[^&]*\.(asc|desc)\./);
+        const api = backend.apiCalls.at(-1)!;
+        expect(api).toContain("page=2");
+        expect(api).toContain(`sort=`);
+      }
       expect(window.location.search).toContain(cfg.filter.address);
       expect(window.location.search).toContain("page=2");
       expect(window.location.search).toContain("sort=");
