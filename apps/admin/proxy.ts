@@ -20,7 +20,8 @@ import { refreshGrant } from "./app/lib/auth/supabase";
 // Optimistic checks only: are there session cookies, and is the access token about to
 // expire. The Admin check itself is requireAdmin(), on the server, on every request.
 
-const OPEN_PATHS = new Set([SIGN_IN_PATH, UNAVAILABLE_PATH]);
+// /robots.txt must answer without a session (app/robots.ts)
+const OPEN_PATHS = new Set([SIGN_IN_PATH, UNAVAILABLE_PATH, "/robots.txt"]);
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],

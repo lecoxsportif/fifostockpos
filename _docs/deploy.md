@@ -2,6 +2,8 @@
 
 How the backend reaches production, what the owner must set up once (checklist: issue #186), and what to do when something goes wrong. The workflow is `.github/workflows/deploy-production.yml`.
 
+The admin dashboard deploys separately, see [`deploy-admin.md`](deploy-admin.md).
+
 Marks used below: a command with no mark was run against the local stack. A command marked **Not verified locally, owner to verify** needs the real hosted project, which no agent may touch.
 
 ## Environment contract

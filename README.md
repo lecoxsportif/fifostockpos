@@ -29,6 +29,7 @@ pnpm format      # auto-format with Prettier
 supabase start      # start the local stack (Docker must be running)
 supabase db reset   # apply everything in supabase/migrations, then supabase/seed.sql
 pnpm test:db        # run the pgTAP tests (supabase test db)
+pnpm test:schema    # check the shared zod schemas against the live local database (needs the stack)
 pnpm test:storage   # HTTP tests of the photo bucket (scripts/storage-e2e.mjs)
 pnpm test:auth      # sign-up, sign-in and seed tests (scripts/auth-e2e.mjs)
 pnpm test:offline   # two tills selling offline, uploaded in either order (scripts/offline-concurrency-e2e.mjs)
@@ -36,6 +37,8 @@ supabase stop       # stop the stack
 ```
 
 If `pnpm test:db` fails with a Docker or connection error, start Docker and run `supabase start`, then try again. `pnpm test:storage` reads `API_URL`, `ANON_KEY` and `SERVICE_ROLE_KEY` from the environment or, if they are unset, from `supabase status -o env`. It creates and removes its own users and files, so it can run twice in a row. Neither it nor the pgTAP tests run in CI yet (#56), and `pnpm test` does not run them. `pnpm test:offline` does not run in CI either (#184).
+
+`pnpm test:schema` needs the running stack too (`supabase start`; it reads the catalog with `docker exec supabase_db_fifostockpos psql`, set `DB_CONTAINER` for another container name). With no stack it fails and tells you to run `supabase start`. It compares each zod schema in `packages/shared` with its table (column names, types, nullability, enum values; a pesewas or quantity field must be on a `numeric`, `integer` or `bigint` column) and fails naming the table, column and field. The table to schema list, the list of tables with no shared schema yet and the reviewed exceptions (each with a reason; a stale one fails) are in `packages/shared/src/schema-drift.db.spec.ts`; the comparison logic is tested without a database in `schema-drift.test.ts`, which `pnpm test` runs. In CI it runs in the `test-db` job of `.github/workflows/deploy-production.yml`, after `pnpm test:db`; it is not in `ci.yml` (no database there; #56, #184).
 
 ## Mobile app
 
@@ -80,6 +83,10 @@ The app reads exactly two variables, in `apps/admin/app/lib/env.ts`. Copy `apps/
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: the anon key (local: the published demo key from `supabase status`)
 
 The service key never belongs in this app: not in its environment, its code or its build. A test fails if a file in `apps/admin` mentions it, and `pnpm --filter admin scan:build` (run in CI right after the build) fails if the build output holds a `service_role` JWT, `sb_secret_`, `SERVICE_ROLE`, or the value of `SUPABASE_SERVICE_ROLE_KEY` when that variable is set. The scan prints the file and the rule, never the secret.
+
+### Deployment (#54)
+
+Hosting is Vercel (Git integration); the steps, variables, preview rule, rollback and live checks are in [`_docs/deploy-admin.md`](_docs/deploy-admin.md). Headers: `apps/admin/next.config.ts` sets HSTS, `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy` on every route (a test fails if one is removed). Noindex: `X-Robots-Tag`, `/robots.txt` (`Disallow: /`) and the robots meta tag. CI gate: `ci.yml` builds the dashboard and scans the build on every push and pull request with no secret; requiring that check before merge is the owner's setting (#197).
 
 ### Local end-to-end check
 

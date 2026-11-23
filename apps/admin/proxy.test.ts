@@ -262,3 +262,11 @@ describe("proxy", () => {
     expect(fake.callsTo("user")).toEqual([]);
   });
 });
+
+describe("proxy and robots.txt", () => {
+  it("lets a visitor with no session read /robots.txt", async () => {
+    const res = await proxy(req("/robots.txt"));
+    expect(isPassThrough(res)).toBe(true);
+    expect(res.status).toBe(200);
+  });
+});
