@@ -15,6 +15,8 @@ vi.mock(
 );
 vi.mock("../lib/auth/access", () => ({ requireAdmin: vi.fn() }));
 
+// Approvals and Flags (#51), Stock and Reports (#52) have real pages
+const REAL = ["Approvals", "Flags", "Stock", "Reports"];
 const TOKEN = "SECRET-ACCESS-TOKEN-VALUE";
 const requireAdminMock = vi.mocked(requireAdmin);
 
@@ -41,11 +43,12 @@ beforeEach(() => {
 });
 
 describe("the dashboard pages", () => {
-  it("are the home page, the eight section pages and the flag record page", () => {
+  it("are the home page, the eight section pages, the flag record page and the shopping list", () => {
     expect(pages.map((p) => p.file).sort()).toEqual(
       [
         "./page.tsx",
         "./flags/[id]/page.tsx",
+        "./stock/shopping-list/page.tsx",
         ...NAV_ITEMS.map((i) => `.${i.href}/page.tsx`),
       ].sort(),
     );
@@ -66,8 +69,8 @@ describe("the dashboard pages", () => {
     await expect(Home({})).rejects.toMatchObject({ url: "/approvals" });
   });
 
-  // Approvals (#51) and Flags (#51) have real pages: see approvals.test.tsx and flags.test.tsx
-  it.each(NAV_ITEMS.filter((i) => !["Approvals", "Flags"].includes(i.name)))(
+  // Approvals and Flags (#51), Stock and Reports (#52) have real pages: see their own tests
+  it.each(NAV_ITEMS.filter((i) => !REAL.includes(i.name)))(
     "$name is a placeholder with a heading and Coming soon.",
     async ({ name, href }) => {
       const Page = pageModules[`.${href}/page.tsx`].default;
@@ -135,6 +138,37 @@ describe("the dashboard layout", () => {
     expect(current.map((l) => l.textContent)).toEqual(["Stock"]);
   });
 
+  it.each([
+    ["/stock", "Stock"],
+    ["/stock/shopping-list", "Stock"],
+    ["/reports", "Reports"],
+    ["/flags", "Flags"],
+    ["/flags/00000001-0000-4000-8000-000000000000", "Flags"],
+  ])("on %s only %s is current", async (path, name) => {
+    await renderLayout(path);
+    const current = screen
+      .getAllByRole("link")
+      .filter((l) => l.getAttribute("aria-current") === "page");
+    expect(current.map((l) => l.textContent)).toEqual([name]);
+  });
+
+  it("does not mark a section whose name only starts the same way", async () => {
+    await renderLayout("/stockpile");
+    expect(
+      screen
+        .getAllByRole("link")
+        .filter((l) => l.getAttribute("aria-current") === "page"),
+    ).toEqual([]);
+  });
+
+  it("hides the header (navigation, email, Sign out) when printing", async () => {
+    const { container } = await renderLayout();
+    expect(container.querySelector("header")).toHaveClass("no-print");
+    expect(screen.getByRole("navigation", { name: "Main" })).toHaveClass(
+      "no-print",
+    );
+  });
+
   it("shows the email, the Sign out button and the page", async () => {
     await renderLayout();
     expect(screen.getByText("admin@example.test")).toBeInTheDocument();
@@ -157,9 +191,7 @@ describe("the dashboard layout", () => {
   });
 
   it("has a Sign out button on every page", async () => {
-    for (const { href } of NAV_ITEMS.filter(
-      (i) => i.name !== "Approvals" && i.name !== "Flags",
-    )) {
+    for (const { href } of NAV_ITEMS.filter((i) => !REAL.includes(i.name))) {
       const Page = pageModules[`.${href}/page.tsx`].default;
       const Layout = (
         (await import("./layout")) as {

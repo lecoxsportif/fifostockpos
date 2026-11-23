@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FlagRecordPage from "../../(dashboard)/flags/[id]/page";
 import ApprovalsPage from "../../(dashboard)/approvals/page";
 import FlagsPage from "../../(dashboard)/flags/page";
+import ReportsPage from "../../(dashboard)/reports/page";
+import ShoppingListPage from "../../(dashboard)/stock/shopping-list/page";
+import StockPage from "../../(dashboard)/stock/page";
 import { signInUrl } from "../../lib/auth/safe-next";
 import {
   ADMIN_TOKEN,
@@ -75,6 +78,12 @@ const ENDPOINTS: [string, () => Promise<Response>][] = [
     () => fetch("/api/admin/flags?status=open&limit=20"),
   ],
   ["GET /api/admin/flags/<id>", () => fetch(`/api/admin/flags/${FLAG_ID}`)],
+  ["GET /api/admin/stock/low", () => fetch("/api/admin/stock/low")],
+  ["GET /api/admin/stock/shopping", () => fetch("/api/admin/stock/shopping")],
+  [
+    "GET /api/admin/reports",
+    () => fetch("/api/admin/reports?from=2026-11-01&to=2026-11-30&period=day"),
+  ],
   [
     "POST /api/admin/flags/<id>/resolve",
     () => post(`/api/admin/flags/${FLAG_ID}/resolve`, { note: "ok" }),
@@ -156,6 +165,9 @@ describe("the pages are behind the guard", () => {
   const pages: [string, () => Promise<unknown>, string][] = [
     ["/approvals", () => ApprovalsPage(), "/approvals"],
     ["/flags", () => FlagsPage(), "/flags"],
+    ["/stock", () => StockPage(), "/stock"],
+    ["/stock/shopping-list", () => ShoppingListPage(), "/stock/shopping-list"],
+    ["/reports", () => ReportsPage(), "/reports"],
     [
       "/flags/<id>",
       () => FlagRecordPage({ params: Promise.resolve({ id: FLAG_ID }) }),
