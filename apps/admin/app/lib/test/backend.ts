@@ -154,9 +154,13 @@ export function installBackend(): Backend {
     apiCalls: [],
   };
 
-  fake.on("rest", (call): Answer | Promise<Answer> => {
+  /** The override's answer; a promise that resolves to nothing falls through to the built-in answer */
+  const overridden = async (call: Call): Promise<Answer | undefined> => {
     const custom = backend.override?.(call);
-    if (custom !== undefined) return custom;
+    return custom === undefined ? undefined : await custom;
+  };
+
+  const answerRest = (call: Call): Answer => {
     const url = new URL(call.url);
     const table = url.pathname.split("/rest/v1/")[1] ?? "";
     const q = url.searchParams;
@@ -244,11 +248,10 @@ export function installBackend(): Backend {
     const id = q.get("id")?.slice(3) ?? "";
     const row = backend.records.get(`${table}:${id}`);
     return { status: 200, body: row ? [row] : [] };
-  });
+  };
+  fake.on("rest", async (call) => (await overridden(call)) ?? answerRest(call));
 
-  fake.on("sign", (call): Answer => {
-    const custom = backend.override?.(call);
-    if (custom !== undefined && !(custom instanceof Promise)) return custom;
+  const answerSign = (call: Call): Answer => {
     const path = decodeURIComponent(
       call.url.split("/storage/v1/object/sign/")[1] ?? "",
     );
@@ -259,7 +262,8 @@ export function installBackend(): Backend {
         signedURL: `/object/sign/${path}?token=SIGNED-TOKEN-${backend.signs.length}`,
       },
     };
-  });
+  };
+  fake.on("sign", async (call) => (await overridden(call)) ?? answerSign(call));
 
   type Handler = (
     request: Request,
