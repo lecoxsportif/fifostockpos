@@ -41,9 +41,13 @@ beforeEach(() => {
 });
 
 describe("the dashboard pages", () => {
-  it("are the home page and the eight placeholders", () => {
+  it("are the home page, the eight section pages and the flag record page", () => {
     expect(pages.map((p) => p.file).sort()).toEqual(
-      ["./page.tsx", ...NAV_ITEMS.map((i) => `.${i.href}/page.tsx`)].sort(),
+      [
+        "./page.tsx",
+        "./flags/[id]/page.tsx",
+        ...NAV_ITEMS.map((i) => `.${i.href}/page.tsx`),
+      ].sort(),
     );
   });
 
@@ -62,7 +66,8 @@ describe("the dashboard pages", () => {
     await expect(Home({})).rejects.toMatchObject({ url: "/approvals" });
   });
 
-  it.each(NAV_ITEMS)(
+  // Approvals (#51) and Flags (#51) have real pages: see approvals.test.tsx and flags.test.tsx
+  it.each(NAV_ITEMS.filter((i) => !["Approvals", "Flags"].includes(i.name)))(
     "$name is a placeholder with a heading and Coming soon.",
     async ({ name, href }) => {
       const Page = pageModules[`.${href}/page.tsx`].default;
@@ -152,7 +157,9 @@ describe("the dashboard layout", () => {
   });
 
   it("has a Sign out button on every page", async () => {
-    for (const { href } of NAV_ITEMS) {
+    for (const { href } of NAV_ITEMS.filter(
+      (i) => i.name !== "Approvals" && i.name !== "Flags",
+    )) {
       const Page = pageModules[`.${href}/page.tsx`].default;
       const Layout = (
         (await import("./layout")) as {

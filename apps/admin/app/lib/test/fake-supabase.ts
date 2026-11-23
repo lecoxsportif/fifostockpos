@@ -6,7 +6,16 @@ import { vi } from "vitest";
 export const TEST_URL = "http://supabase.test";
 export const TEST_ANON = "anon-key-for-tests";
 
-export type Endpoint = "password" | "refresh" | "logout" | "role" | "user";
+export type Endpoint =
+  | "password"
+  | "refresh"
+  | "logout"
+  | "role"
+  | "user"
+  /** Any other PostgREST read or rpc: tables and functions of the dashboard */
+  | "rest"
+  /** Storage: signing a private object */
+  | "sign";
 
 export interface Call {
   endpoint: Endpoint;
@@ -19,6 +28,7 @@ export interface Call {
 export interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 /** `"hang"` never answers (until aborted); `"network"` fails like a lost connection. */
@@ -46,6 +56,8 @@ function endpointOf(url: string): Endpoint {
   if (url.includes("/auth/v1/logout")) return "logout";
   if (url.includes("/rest/v1/rpc/current_app_role")) return "role";
   if (url.includes("/auth/v1/user")) return "user";
+  if (url.includes("/rest/v1/")) return "rest";
+  if (url.includes("/storage/v1/object/sign/")) return "sign";
   throw new Error(`Unexpected request to ${url}`);
 }
 
@@ -113,6 +125,10 @@ export function installFakeSupabase(): FakeSupabase {
         if (bearer && fake.revoked.has(bearer))
           return { status: 403, body: { error_code: "session_not_found" } };
         return { status: 200, body: { email: fake.email } };
+      case "rest":
+      case "sign":
+        // The dashboard tests answer these with `on()`
+        return { status: 404, body: { code: "PGRST000" } };
     }
   }
 
@@ -139,7 +155,11 @@ export function installFakeSupabase(): FakeSupabase {
           ),
         );
       const text = answer.body === undefined ? "" : JSON.stringify(answer.body);
-      return { status: answer.status, text: async () => text };
+      return {
+        status: answer.status,
+        headers: new Headers(answer.headers),
+        text: async () => text,
+      };
     }),
   );
   return fake;

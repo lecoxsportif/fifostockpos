@@ -1,5 +1,9 @@
 import { getEnv } from "../env";
-import { AUTH_TIMEOUT_MS, LOGOUT_TIMEOUT_MS } from "./constants";
+import {
+  AUTH_TIMEOUT_MS,
+  DATA_TIMEOUT_MS,
+  LOGOUT_TIMEOUT_MS,
+} from "./constants";
 import type { SessionTokens } from "./cookies";
 
 // Plain `fetch` against GoTrue and PostgREST. The only file that calls fetch.
@@ -7,6 +11,8 @@ import type { SessionTokens } from "./cookies";
 interface Reply {
   status: number;
   text: string;
+  /** The `Content-Range` header, when there is one */
+  contentRange: string | null;
 }
 
 /** No answer: network error or timeout. Never an HTTP status. */
@@ -15,10 +21,16 @@ class Unreachable extends Error {}
 async function call(
   method: string,
   path: string,
-  opts: { bearer?: string; body?: unknown; timeoutMs?: number } = {},
+  opts: {
+    bearer?: string;
+    body?: unknown;
+    timeoutMs?: number;
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<Reply> {
   const { url, anonKey } = getEnv();
   const headers: Record<string, string> = {
+    ...opts.headers,
     apikey: anonKey,
     "Content-Type": "application/json",
   };
@@ -44,7 +56,11 @@ async function call(
       timedOut,
     ]);
     const text = await Promise.race([res.text(), timedOut]);
-    return { status: res.status, text };
+    return {
+      status: res.status,
+      text,
+      contentRange: res.headers?.get("Content-Range") ?? null,
+    };
   } catch {
     throw new Unreachable("request failed");
   } finally {
@@ -175,3 +191,57 @@ export async function fetchUser(accessToken: string): Promise<UserResult> {
   const email = (parse(r.text) as { email?: unknown } | undefined)?.email;
   return { kind: "ok", email: typeof email === "string" ? email : undefined };
 }
+
+/** Reads and writes for the Admin dashboard: the user's own token and the anon key, nothing else. */
+export interface DataReply {
+  status: number;
+  text: string;
+  contentRange: string | null;
+}
+
+/** `null`: no answer (network error or timeout). */
+export async function restCall(
+  accessToken: string,
+  method: "GET" | "POST",
+  path: string,
+  opts: { body?: unknown; headers?: Record<string, string> } = {},
+): Promise<DataReply | null> {
+  try {
+    return await call(method, `/rest/v1/${path}`, {
+      bearer: accessToken,
+      body: opts.body,
+      headers: opts.headers,
+      timeoutMs: DATA_TIMEOUT_MS,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Signs a Storage object (POST object/sign). `null`: no answer. */
+export async function storageSignCall(
+  accessToken: string,
+  bucket: string,
+  path: string,
+  expiresInSeconds: number,
+): Promise<DataReply | null> {
+  try {
+    return await call(
+      "POST",
+      `/storage/v1/object/sign/${bucket}/${encodeSegments(path)}`,
+      {
+        bearer: accessToken,
+        body: { expiresIn: expiresInSeconds },
+        timeoutMs: DATA_TIMEOUT_MS,
+      },
+    );
+  } catch {
+    return null;
+  }
+}
+
+export const encodeSegments = (path: string) =>
+  path.split("/").map(encodeURIComponent).join("/");
+
+/** The base URL a signed Storage path is relative to. */
+export const storageBase = () => `${getEnv().url}/storage/v1`;

@@ -3,8 +3,11 @@
 //   vi.mock("next/navigation", async () => (await import("../test/next-mocks")).navigationMock);
 
 export class Redirect extends Error {
+  /** The same shape as Next's own redirect error */
+  public readonly digest: string;
   constructor(public readonly url: string) {
     super(`NEXT_REDIRECT ${url}`);
+    this.digest = `NEXT_REDIRECT;replace;${url};307;`;
   }
 }
 

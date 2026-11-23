@@ -1,11 +1,7 @@
 import { requireAdmin } from "../../lib/auth/access";
+import { FlagsView } from "./flags-view";
 
 export default async function FlagsPage() {
   await requireAdmin();
-  return (
-    <main>
-      <h1>Flags</h1>
-      <p>Coming soon.</p>
-    </main>
-  );
+  return <FlagsView />;
 }
