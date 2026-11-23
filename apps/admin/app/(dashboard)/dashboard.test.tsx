@@ -51,6 +51,7 @@ describe("the dashboard pages", () => {
         "./stock/shopping-list/page.tsx",
         "./items/new/page.tsx",
         "./items/[id]/page.tsx",
+        "./items/[id]/batches/page.tsx",
         ...NAV_ITEMS.map((i) => `.${i.href}/page.tsx`),
       ].sort(),
     );

@@ -6,6 +6,7 @@ import ReportsPage from "../../(dashboard)/reports/page";
 import ItemsPage from "../../(dashboard)/items/page";
 import NewItemPage from "../../(dashboard)/items/new/page";
 import EditItemPage from "../../(dashboard)/items/[id]/page";
+import BatchesPage from "../../(dashboard)/items/[id]/batches/page";
 import ShoppingListPage from "../../(dashboard)/stock/shopping-list/page";
 import StockPage from "../../(dashboard)/stock/page";
 import { signInUrl } from "../../lib/auth/safe-next";
@@ -248,6 +249,11 @@ describe("the pages are behind the guard", () => {
     ["/stock/shopping-list", () => ShoppingListPage(), "/stock/shopping-list"],
     ["/reports", () => ReportsPage(), "/reports"],
     ["/items", () => ItemsPage(), "/items"],
+    [
+      "/items/<id>/batches",
+      () => BatchesPage({ params: Promise.resolve({ id: ITEM_ID }) }),
+      `/items/${ITEM_ID}/batches`,
+    ],
     ["/items/new", () => NewItemPage(), "/items/new"],
     [
       "/items/<id>",
