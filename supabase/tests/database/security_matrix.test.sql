@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2443);
+select plan(2469);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -558,7 +558,8 @@ insert into m_funcs values
   ('item_price_state_refresh', false, false), ('item_price_state_sync', false, false),
   ('adjust_stock', false, true), ('inventory_batches_set_active', false, false),
   ('admin_assign_new_user', false, false), ('admin_set_user_role', false, false),
-  ('admin_set_user_active', false, false), ('audit_write', false, false);
+  ('admin_set_user_active', false, false), ('audit_write', false, false),
+  ('admin_merge_items', false, true), ('purchase_submissions_redirect_merged', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
 -- function itself before any id lookup, so an unknown id still gives 42501 and not P0002.
@@ -707,14 +708,15 @@ select pg_temp.f('phash_distance', 'execute',
 select pg_temp.f(t, 'execute', 'select public.' || t || '()',
   'PF', 'PF', 'PF', 'PF', 'PF', 'ERR:0A000:trigger functions can only be called as triggers')
 from unnest(array['purchase_photos_record_upload', 'purchase_submissions_check_photo',
-  'purchase_photos_guard_update']) t;
+  'purchase_photos_guard_update', 'purchase_submissions_redirect_merged']) t;
 -- service_role is not the owner: it cannot execute the internal functions (the owner can).
 insert into ovr values
   ('check_purchase_photo', 'execute', 'service_role', 'PF'),
   ('phash_distance', 'execute', 'service_role', 'PF'),
   ('purchase_photos_record_upload', 'execute', 'service_role', 'PF'),
   ('purchase_submissions_check_photo', 'execute', 'service_role', 'PF'),
-  ('purchase_photos_guard_update', 'execute', 'service_role', 'PF');
+  ('purchase_photos_guard_update', 'execute', 'service_role', 'PF'),
+  ('purchase_submissions_redirect_merged', 'execute', 'service_role', 'PF');
 
 -- User management (#44). Execute for service_role only (the Edge Function). service_role and
 -- the owner run as actor a1 (an active Admin) on the target d1.
@@ -733,6 +735,14 @@ select pg_temp.f('audit_write', 'execute',
   $q$select public.audit_write('00000000-0000-0000-0000-0000000000a1', 'flag_resolved', 'flag', gen_random_uuid(), null, '{}')$q$,
   'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 insert into ovr values ('audit_write', 'execute', 'service_role', 'PF');
+
+-- Merge duplicate items (#58): an active Admin merges item 2 into item 1 (rolled back like every
+-- cell); everyone else gets 42501 from the function, anon from the missing grant.
+select pg_temp.f('admin_merge_items', 'execute',
+  $q$select public.admin_merge_items('10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002')$q$,
+  'ok:1', 'ERR:42501:only an active admin can merge items',
+  'ERR:42501:only an active admin can merge items', 'ERR:42501:only an active admin can merge items',
+  'PF', 'ERR:42501:only an active admin can merge items');
 
 -- Rebuild the cells now that the function rows exist (the first build above is replaced).
 drop table cells;

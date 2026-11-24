@@ -17,6 +17,7 @@
     "test:photos": "node scripts/photo-integrity-e2e.mjs",
     "test:users": "node scripts/admin-users-e2e.mjs",
     "test:offline": "node scripts/offline-concurrency-e2e.mjs",
+    "test:merge": "node scripts/merge-concurrency-e2e.mjs",
     "test:powersync": "node scripts/powersync-e2e.mjs",
     "powersync:start": "node scripts/powersync.mjs start",
     "powersync:stop": "node scripts/powersync.mjs stop",
