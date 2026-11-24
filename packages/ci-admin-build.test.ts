@@ -36,6 +36,7 @@ describe("ci.yml admin dashboard gate", () => {
   });
 
   it("sets no Supabase variable, so CI needs no secret and a fork can pass", () => {
-    expect(ci).not.toMatch(/SUPABASE/i);
+    // The test:db job (#56) runs a local stack and needs no key either
+    expect(ci).not.toMatch(/SUPABASE_\w*\s*:|\b(secrets|vars)\./i);
   });
 });

@@ -28,14 +28,14 @@ The environment must have a required reviewer (the approval), set in GitHub by t
 ## How a deploy happens
 
 1. Merge to `master`. The push starts `Deploy production`.
-2. The workflow runs, on that commit: lint, typecheck, `pnpm test` on the Node matrix, the secret scan (all from `ci.yml`, reused) and `pnpm test:db` (pgTAP on a local Supabase stack in the runner; the deploy workflow runs it itself while #56 is open). If any of them fails, the `production` job never starts.
+2. The workflow runs, on that commit: lint, typecheck, `pnpm test` on the Node matrix, the secret scan and the `test:db` job (pgTAP and `pnpm test:schema` on a local Supabase stack in the runner), all from `ci.yml`, which the deploy workflow reuses (it shows as `ci / test:db`). If any of them fails, the `production` job never starts.
 3. The `production` job waits for approval. The reviewer opens the run in the Actions tab, checks the commit, and approves.
 4. After approval it links the project, runs `supabase db push --remote --yes --skip-vault`, then `supabase functions deploy admin-users --yes` and prints `supabase migration list --remote`.
 5. Confirm: `supabase migration list --remote` (run locally after `supabase link`) shows every local migration with a matching remote column. **Not verified locally, owner to verify.**
 
 Things to know:
 
-- Supabase CLI 3.x acts on the **local** database unless `--remote` is given. The workflow always passes it; do not remove it. (The older `--linked` still works but is deprecated.) The CLI is downloaded from the official release at the version and SHA-256 pinned at the top of the workflow: no third-party action and no package dependency. To upgrade it, change both values.
+- Supabase CLI 3.x acts on the **local** database unless `--remote` is given. The workflow always passes it; do not remove it. (The older `--linked` still works but is deprecated.) The CLI is downloaded from the official release at the version and SHA-256 pinned in `.github/actions/install-supabase-cli/action.yml` (shared with `ci.yml`): no third-party action and no package dependency. To upgrade it, change both values.
 - A push to `master` with no new migration still goes through the approval, then `db push` finds nothing pending, succeeds and changes nothing, and the function is deployed again. There is no skip.
 - Two merges close together: the `production-deploy` concurrency group lets one run at a time and never cancels the one that is running. The second waits for its turn; GitHub keeps only the newest waiting run, so an older waiting run may be replaced. The run that goes ahead applies only what is still pending, so nothing is applied twice.
 - A migration that fails halfway: each migration file runs in a transaction, so the failing file leaves no change and the workflow is red. Earlier files of the same push are already applied. Check with `supabase migration list --remote`: the first row without a remote value is the file that failed. Then follow "Rollback" below. Do not just re-run.

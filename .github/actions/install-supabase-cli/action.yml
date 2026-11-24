@@ -1,0 +1,22 @@
+# The one place that pins the Supabase CLI (issue #56). Used by ci.yml (test:db) and by the
+# dry-run and production jobs of deploy-production.yml. Downloaded from the official GitHub
+# release and checked against the SHA-256 of that release's checksums.txt. To upgrade,
+# change both values below. No third-party action, no package dependency.
+name: Install the Supabase CLI
+description: Download the pinned Supabase CLI release, verify its SHA-256 and put it on PATH
+
+runs:
+  using: composite
+  steps:
+    - name: Install the Supabase CLI
+      shell: bash
+      env:
+        SUPABASE_CLI_VERSION: "3.1.0"
+        SUPABASE_CLI_SHA256: "dbe9fd66771337fc198727da86b9d3551302f87a7091cd8781be2a4cd0c8ac4d"
+      run: |
+        curl -fsSL -o supabase.tar.gz "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
+        echo "${SUPABASE_CLI_SHA256}  supabase.tar.gz" | sha256sum --check -
+        mkdir -p "$HOME/.local/bin"
+        tar -xzf supabase.tar.gz -C "$HOME/.local/bin" supabase
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        rm supabase.tar.gz

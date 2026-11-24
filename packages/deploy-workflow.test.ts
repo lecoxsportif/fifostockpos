@@ -31,13 +31,8 @@ const code = (t: string) =>
     .join("\n");
 
 describe("deploy-production workflow", () => {
-  it("has the four jobs", () => {
-    expect(Object.keys(jobs)).toEqual([
-      "ci",
-      "test-db",
-      "dry-run",
-      "production",
-    ]);
+  it("has the three jobs (pgTAP lives in ci.yml, #56)", () => {
+    expect(Object.keys(jobs)).toEqual(["ci", "dry-run", "production"]);
   });
 
   it("is triggered only by a push to master and a manual run", () => {
@@ -53,25 +48,13 @@ describe("deploy-production workflow", () => {
     );
   });
 
-  it("needs lint/typecheck/test (ci) and test:db before production", () => {
-    expect(jobs.production).toMatch(/needs: \[ci, test-db\]/);
+  it("needs ci (which contains test:db) before production", () => {
+    expect(jobs.production).toMatch(/needs: \[ci\]/);
     expect(jobs.ci).toMatch(/uses: \.\/\.github\/workflows\/ci\.yml/);
     expect(ci).toMatch(/workflow_call:/);
     for (const step of ["pnpm lint", "pnpm typecheck", "pnpm test"])
       expect(ci).toContain(`run: ${step}`);
-    expect(jobs["test-db"]).toContain("run: pnpm test:db");
-    // #55: schema check after the stack and pgTAP, with an install before it
-    const j = jobs["test-db"]!;
-    expect(j).toContain("run: pnpm install --frozen-lockfile");
-    expect(j.indexOf("run: supabase start")).toBeLessThan(
-      j.indexOf("run: pnpm test:db"),
-    );
-    expect(j.indexOf("run: pnpm test:db")).toBeLessThan(
-      j.indexOf("run: pnpm test:schema"),
-    );
-    expect(j.indexOf("run: pnpm install --frozen-lockfile")).toBeLessThan(
-      j.indexOf("run: pnpm test:schema"),
-    );
+    expect(code(deploy)).not.toMatch(/pnpm test:db|pnpm test:schema/);
   });
 
   it("uses the production environment in the production job and nowhere else", () => {
@@ -83,7 +66,7 @@ describe("deploy-production workflow", () => {
     expect(code(deploy).match(/\b(secrets|vars)\./g)?.length).toBe(
       code(jobs.production!).match(/\b(secrets|vars)\./g)?.length,
     );
-    for (const name of ["ci", "test-db", "dry-run"])
+    for (const name of ["ci", "dry-run"])
       expect(code(jobs[name]!)).not.toMatch(
         /\b(secrets|vars)\.|secrets: inherit/,
       );
@@ -116,13 +99,65 @@ describe("deploy-production workflow", () => {
     );
   });
 
-  it("installs the CLI from a pinned, checksummed release and adds no other action", () => {
-    expect(deploy).toMatch(/SUPABASE_CLI_VERSION: "\d+\.\d+\.\d+"/);
-    expect(deploy).toMatch(/SUPABASE_CLI_SHA256: "[0-9a-f]{64}"/);
-    expect(deploy).toContain("sha256sum --check");
+  it("installs the CLI from one pinned, checksummed place and adds no other action", () => {
+    const action = readFileSync(
+      resolve(root, ".github/actions/install-supabase-cli/action.yml"),
+      "utf8",
+    );
+    expect(action).toMatch(/SUPABASE_CLI_VERSION: "\d+\.\d+\.\d+"/);
+    expect(action).toMatch(/SUPABASE_CLI_SHA256: "[0-9a-f]{64}"/);
+    expect(action).toContain("sha256sum --check");
+    // Pinned once: no copy of the version or checksum in a workflow
+    expect(ci + deploy).not.toMatch(/SUPABASE_CLI_(VERSION|SHA256)\s*:/);
+    const local = "./.github/actions/install-supabase-cli";
+    expect(jobs["dry-run"]).toContain(`uses: ${local}`);
+    expect(jobs.production).toContain(`uses: ${local}`);
     const used = (t: string) =>
       new Set([...t.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]!));
-    const allowed = new Set([...used(ci), "./.github/workflows/ci.yml"]);
+    const allowed = new Set([...used(ci), "./.github/workflows/ci.yml", local]);
     for (const u of used(deploy)) expect(allowed).toContain(u);
+  });
+});
+
+// The test:db job of ci.yml (issue #56)
+describe("ci.yml test:db job", () => {
+  const cl = ci.split(/\r?\n/);
+  const jobsAt = cl.indexOf("jobs:");
+  const cj: Record<string, string> = {};
+  let cur = "";
+  for (const line of cl.slice(jobsAt + 1)) {
+    const m = /^ {2}([a-z][\w-]*):\s*$/.exec(line);
+    if (m) cur = m[1]!;
+    if (cur) cj[cur] = (cj[cur] ?? "") + line + "\n";
+  }
+  const job = cj["test-db"] ?? "";
+
+  it("exists, separate from the Node matrix, and is named test:db", () => {
+    expect(job).not.toBe("");
+    expect(job).toMatch(/^ {4}name: test:db$/m);
+    expect(job).not.toMatch(/strategy:|matrix/);
+    expect(ci).toMatch(/^ {2}push:$/m);
+    expect(ci).toMatch(/^ {2}pull_request:$/m);
+    expect(ci).toMatch(/^ {2}workflow_call:$/m);
+  });
+
+  it("starts the stack before pgTAP and runs the schema check after pgTAP", () => {
+    const at = (t: string) => job.indexOf(t);
+    expect(at("run: supabase start")).toBeGreaterThan(-1);
+    expect(at("run: supabase start")).toBeLessThan(at("run: pnpm test:db"));
+    expect(at("run: pnpm test:db")).toBeLessThan(at("run: pnpm test:schema"));
+    expect(at("run: pnpm install --frozen-lockfile")).toBeLessThan(
+      at("run: pnpm test:db"),
+    );
+    expect(at("install-supabase-cli")).toBeLessThan(at("run: supabase start"));
+  });
+
+  it("has a timeout, read-only permissions, no secrets and a diagnostics step on failure", () => {
+    expect(job).toMatch(/^ {4}timeout-minutes: \d+$/m);
+    expect(job).toMatch(/^ {4}permissions:\n {6}contents: read$/m);
+    expect(code(job)).not.toMatch(/\b(secrets|vars)\./);
+    expect(job).toMatch(/if: failure\(\)/);
+    expect(job).toContain("supabase status");
+    expect(job).toContain("docker logs");
   });
 });

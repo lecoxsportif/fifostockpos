@@ -68,3 +68,50 @@ jobs:
       # Uses the Node that ships with the runner: the script needs only node: built-ins and git
       - name: Scan tracked files for secrets
         run: node scripts/secret-scan.mjs
+
+  # pgTAP tests and the shared schema check against a local Supabase stack started in the
+  # runner (#56). Once per run, one Node version, no secrets: a fork's pull request runs it.
+  # The database is the migrations plus supabase/seed.sql that `supabase start` applies.
+  test-db:
+    name: test:db
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Version and SHA-256 are pinned in this one action (also used by deploy-production.yml)
+      - uses: ./.github/actions/install-supabase-cli
+
+      # A migration that fails to apply fails this step
+      - name: Start the local Supabase stack
+        run: supabase start
+
+      # Prints the pgTAP summary (files, tests, "All tests successful")
+      - name: pgTAP tests
+        run: pnpm test:db
+
+      # Must stay after pnpm test:db (#55)
+      - name: Shared schemas against the database
+        run: pnpm test:schema
+
+      - name: Stack status and container logs
+        if: failure()
+        run: |
+          supabase status || true
+          for c in $(docker ps -a --filter "name=supabase_" --format '{{.Names}}'); do
+            echo "::group::$c"
+            docker logs --tail 200 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done

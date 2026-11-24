@@ -3,8 +3,8 @@
 # works is in _docs/deploy.md.
 #
 # Two ways in:
-#   - push to master: lint, typecheck, tests and pgTAP on this commit, then the `production`
-#     job, which waits for the approval configured on the `production` environment.
+#   - push to master: the reused ci.yml (lint, typecheck, tests, secret scan, pgTAP and the
+#     schema check) on this commit, then the `production` job, which waits for the approval configured on the `production` environment.
 #   - workflow_dispatch (any branch): `dry-run` only. A throwaway local Supabase stack in the
 #     runner; it never references the `production` environment, so it cannot read its secrets.
 # There is no pull_request trigger and tags do not match `branches:`, so neither a pull
@@ -19,55 +19,14 @@ on:
 permissions:
   contents: read
 
-env:
-  # Supabase CLI release, downloaded from the official GitHub release and checked against
-  # the SHA-256 pinned here (checksums.txt of that release). To upgrade, change both.
-  SUPABASE_CLI_VERSION: "3.1.0"
-  SUPABASE_CLI_SHA256: "dbe9fd66771337fc198727da86b9d3551302f87a7091cd8781be2a4cd0c8ac4d"
-
 jobs:
-  # The checks of ci.yml (lint, typecheck, test on the Node matrix, secret scan), on this commit
+  # The checks of ci.yml on this commit: lint, typecheck, test on the Node matrix, secret scan
+  # and test:db (pgTAP and the schema check on a local Supabase stack, #56). `production`
+  # needs this job, so it cannot start unless all of them passed.
   ci:
     name: ci
     if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
-
-  # pgTAP tests (#56 is still open, decision D2): a local stack in the runner, no production access
-  test-db:
-    name: test:db
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - name: Install the Supabase CLI
-        run: |
-          curl -fsSL -o supabase.tar.gz "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
-          echo "${SUPABASE_CLI_SHA256}  supabase.tar.gz" | sha256sum --check -
-          mkdir -p "$HOME/.local/bin"
-          tar -xzf supabase.tar.gz -C "$HOME/.local/bin" supabase
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          rm supabase.tar.gz
-
-      - name: Start the local Supabase stack
-        run: supabase start
-
-      - name: pgTAP tests
-        run: pnpm test:db
-
-      # Vitest and zod come from the install; this job had none before
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Shared schemas against the database
-        run: pnpm test:schema
 
   # Branch dry run: nothing here can reach production
   dry-run:
@@ -77,14 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install the Supabase CLI
-        run: |
-          curl -fsSL -o supabase.tar.gz "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
-          echo "${SUPABASE_CLI_SHA256}  supabase.tar.gz" | sha256sum --check -
-          mkdir -p "$HOME/.local/bin"
-          tar -xzf supabase.tar.gz -C "$HOME/.local/bin" supabase
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          rm supabase.tar.gz
+      - uses: ./.github/actions/install-supabase-cli
 
       - name: Migration files that would be applied
         run: |
@@ -101,7 +53,7 @@ jobs:
 
   production:
     name: production
-    needs: [ci, test-db]
+    needs: [ci]
     # Only a push to master. A manual run of this workflow from another branch skips the job.
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -118,14 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install the Supabase CLI
-        run: |
-          curl -fsSL -o supabase.tar.gz "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
-          echo "${SUPABASE_CLI_SHA256}  supabase.tar.gz" | sha256sum --check -
-          mkdir -p "$HOME/.local/bin"
-          tar -xzf supabase.tar.gz -C "$HOME/.local/bin" supabase
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          rm supabase.tar.gz
+      - uses: ./.github/actions/install-supabase-cli
 
       - name: Link the production project
         run: |
