@@ -223,6 +223,18 @@ Decisions:
 - At most one `photo_suspect` flag per submission (unique partial index on `flags (reference_id)`). It lists every reason that holds in `details.reasons` and is never amended; a later second reason is #126
 - `purchase_photos` is closed like the other tables (row level security, no policy, no privilege for `anon` and `authenticated`), append-only, and a stored hash never changes
 
+### Near-duplicate photos (#57)
+
+A photo that is nearly the same as an earlier submission's photo (re-saved, resized, slightly brightened, so the SHA-256 differs) adds the reason `near_duplicate` to the submission's one `photo_suspect` flag. It never blocks anything. The migration is `20261122000000_photo_near_duplicate.sql`; the owner's decision is #202 (in-repo JPEG-only reader, no dependency, distance 5).
+
+- How it works: the Edge Function reads the stored JPEG itself (a small baseline-JPEG reader inside `index.ts`, no `import`), takes the brightness of each 8 x 8 block, reduces it to a 9 x 8 grid and sets bit i when a cell is brighter than its right neighbour: a 64-bit "difference hash", 16 lowercase hex characters, stored in `purchase_photos.phash` by `record_purchase_photo_phash`. The function computes it from the stored bytes; nothing client-supplied is trusted
+- Constants: `max_phash_distance = 5` (bits out of 64 that may differ), named in `check_purchase_photo` only; `min_brightness_spread = 8` (0 to 255), `MIN_BRIGHTNESS_SPREAD` in the Edge Function. The distance is `phash_distance(a, b)`, the number of differing bits (`bit_count` of the XOR)
+- Same flag, new reason: `details.reasons` lists `duplicate_hash`, `near_duplicate`, `time_gap` in that order, as many as hold. `near_duplicate` adds `near_earlier_submission_id`, `near_earlier_photo_path` and `hamming_distance` (integer 0 to 5); the nearest earlier photo is named, ties by `(photo_checked_at, id)`. An exact copy gets `duplicate_hash` only. "Earlier" is the same rule as for duplicates (any buyer, any status, check completed earlier; photos no submission references never count)
+- Detected: the same photo re-saved at a lower JPEG quality, resized to half, brightened by 10 percent, or with another chroma subsampling. Not detected: a crop of more than a few percent, rotation, mirroring
+- Unsupported: PNG, WebP and progressive JPEG (and 12-bit, arithmetic-coded and CMYK JPEG) get `phash_skipped = 'unsupported'` (follow-up #203); a file that does not decode (including a truncated one) gets `'unreadable'`; an image with almost one brightness everywhere (a covered lens, solid black or white) gets `'flat'` and is never a near match to anything. The SHA-256, the exact-duplicate check and the time gap work for all of them, and the photo counts as hashed, not failed
+- A photo is "resolved" when it has a SHA-256 and a `phash` or a `phash_skipped` (or its 10 attempts are used up). The check of a submission waits until its own photo and every photo uploaded earlier are resolved, so a missing older hash cannot cause a missed match; the sweep resolves them and then runs the pending checks. Photos hashed before this change are swept again and get their `phash`; submissions already checked are not checked again and get no new flag
+- Tuning the distance from real Admin outcomes is #204
+
 Call the function locally with the service key from `supabase status`:
 
 ```sh

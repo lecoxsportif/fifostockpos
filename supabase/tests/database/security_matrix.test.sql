@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2395);
+select plan(2443);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -424,6 +424,10 @@ select pg_temp.s('purchase_photos', 'insert',
   'P', 'P', 'P', 'P', 'P', null);
 select pg_temp.s('purchase_photos', 'update', $q$update public.purchase_photos set last_error = 'x'$q$, null,
   'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('purchase_photos', 'update phash', $q$update public.purchase_photos set phash = repeat('a', 16)$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('purchase_photos', 'update phash_skipped', $q$update public.purchase_photos set phash_skipped = 'flat'$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
 select pg_temp.s('purchase_photos', 'delete', 'delete from public.purchase_photos', null,
   'P', 'P', 'P', 'P', 'P', null);
 
@@ -549,6 +553,7 @@ insert into m_funcs values
   ('pending_purchase_photos', false, false), ('record_purchase_photo_hash', false, false),
   ('record_purchase_photo_failure', false, false), ('check_pending_purchase_photos', false, false),
   ('check_purchase_photo', false, false), ('purchase_photos_record_upload', false, false),
+  ('record_purchase_photo_phash', false, false), ('phash_distance', false, false),
   ('purchase_submissions_check_photo', false, false), ('purchase_photos_guard_update', false, false),
   ('item_price_state_refresh', false, false), ('item_price_state_sync', false, false),
   ('adjust_stock', false, true), ('inventory_batches_set_active', false, false),
@@ -692,6 +697,13 @@ select pg_temp.f('check_pending_purchase_photos', 'execute', 'select public.chec
   'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 select pg_temp.f('check_purchase_photo', 'execute', 'select public.check_purchase_photo(gen_random_uuid())',
   'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
+-- Near-duplicate photos (#57): a fifth service function and an internal distance function.
+select pg_temp.f('record_purchase_photo_phash', 'execute',
+  $q$select public.record_purchase_photo_phash('no/such.jpg', repeat('a', 16), null)$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ERR:P0002:purchase photo no/such.jpg not found');
+select pg_temp.f('phash_distance', 'execute',
+  $q$select public.phash_distance('0000000000000000', '0000000000000001')$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 select pg_temp.f(t, 'execute', 'select public.' || t || '()',
   'PF', 'PF', 'PF', 'PF', 'PF', 'ERR:0A000:trigger functions can only be called as triggers')
 from unnest(array['purchase_photos_record_upload', 'purchase_submissions_check_photo',
@@ -699,6 +711,7 @@ from unnest(array['purchase_photos_record_upload', 'purchase_submissions_check_p
 -- service_role is not the owner: it cannot execute the internal functions (the owner can).
 insert into ovr values
   ('check_purchase_photo', 'execute', 'service_role', 'PF'),
+  ('phash_distance', 'execute', 'service_role', 'PF'),
   ('purchase_photos_record_upload', 'execute', 'service_role', 'PF'),
   ('purchase_submissions_check_photo', 'execute', 'service_role', 'PF'),
   ('purchase_photos_guard_update', 'execute', 'service_role', 'PF');
