@@ -45,7 +45,7 @@ describe("auditBase", () => {
 });
 
 describe("labels", () => {
-  it("has words for all eight actions", () => {
+  it("has words for all nine actions", () => {
     expect(AUDIT_ACTIONS.map(actionLabel)).toEqual([
       "Approved submission",
       "Rejected submission",
@@ -55,6 +55,7 @@ describe("labels", () => {
       "Changed role",
       "Deactivated user",
       "Reactivated user",
+      "Items merged",
     ]);
   });
   it("shows an unknown action as written", () => {

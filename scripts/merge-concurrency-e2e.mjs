@@ -24,20 +24,37 @@ const config = readFileSync(
 const projectId = config.match(/^project_id\s*=\s*"([^"]+)"/m)?.[1];
 const DB_CONTAINER =
   process.env.DB_CONTAINER ?? `supabase_db_${projectId ?? "fifostockpos"}`;
-const psqlArgs = ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres"];
+const psqlArgs = [
+  "exec",
+  "-i",
+  DB_CONTAINER,
+  "psql",
+  "-U",
+  "postgres",
+  "-d",
+  "postgres",
+];
 
 function sql(text) {
-  return execFileSync("docker", [...psqlArgs, "-v", "ON_ERROR_STOP=1", "-tA", "-c", text], {
-    encoding: "utf8",
-  }).trim();
+  return execFileSync(
+    "docker",
+    [...psqlArgs, "-v", "ON_ERROR_STOP=1", "-tA", "-c", text],
+    {
+      encoding: "utf8",
+    },
+  ).trim();
 }
 
 /** Runs a script in its own session; resolves { out, code } when it ends. */
 function session(script) {
   return new Promise((resolve) => {
-    const child = spawn("docker", [...psqlArgs, "-v", "ON_ERROR_STOP=1", "-tA"], {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawn(
+      "docker",
+      [...psqlArgs, "-v", "ON_ERROR_STOP=1", "-tA"],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -78,15 +95,27 @@ function check({ s, d, sub }, a, b) {
     assert.equal(r.code, 0, `a session failed:\n${r.out}`);
     assert.doesNotMatch(r.out, /deadlock|ERROR/i, r.out);
   }
-  assert.equal(sql(`select count(*) from public.inventory_batches where item_id = '${d}'`), "0");
-  assert.equal(sql(`select count(*) from public.purchase_submissions where item_id = '${d}'`), "0");
+  assert.equal(
+    sql(`select count(*) from public.inventory_batches where item_id = '${d}'`),
+    "0",
+  );
+  assert.equal(
+    sql(
+      `select count(*) from public.purchase_submissions where item_id = '${d}'`,
+    ),
+    "0",
+  );
   // 10 + 5 + the approved 7
   assert.equal(
-    sql(`select sum(quantity_remaining) from public.inventory_batches where item_id = '${s}'`),
+    sql(
+      `select sum(quantity_remaining) from public.inventory_batches where item_id = '${s}'`,
+    ),
     "22",
   );
   assert.equal(
-    sql(`select item_id from public.inventory_batches where source_submission_id = '${sub}'`),
+    sql(
+      `select item_id from public.inventory_batches where source_submission_id = '${sub}'`,
+    ),
     s,
   );
   assert.equal(
@@ -94,7 +123,9 @@ function check({ s, d, sub }, a, b) {
     "approved",
   );
   assert.equal(
-    sql(`select count(*) from public.inventory_batches where item_id = '${s}' and status = 'active'`),
+    sql(
+      `select count(*) from public.inventory_batches where item_id = '${s}' and status = 'active'`,
+    ),
     "1",
   );
   assert.equal(
@@ -102,7 +133,9 @@ function check({ s, d, sub }, a, b) {
     s,
   );
   assert.equal(
-    sql(`select count(*) from public.audit_log where action = 'items_merged' and target_id = '${s}'`),
+    sql(
+      `select count(*) from public.audit_log where action = 'items_merged' and target_id = '${s}'`,
+    ),
     "1",
   );
 }
@@ -116,7 +149,9 @@ update public.profiles set role = 'admin' where id = '${ADMIN}';`);
   test("an approval waits while the merge holds the items", async () => {
     const f = fixture();
     const merge = session(
-      asAdmin(`select public.admin_merge_items('${f.s}', '${f.d}'); select pg_sleep(3);`),
+      asAdmin(
+        `select public.admin_merge_items('${f.s}', '${f.d}'); select pg_sleep(3);`,
+      ),
     );
     await sleep(1200);
     const approve = session(
@@ -128,10 +163,14 @@ update public.profiles set role = 'admin' where id = '${ADMIN}';`);
   test("a merge waits while an approval holds the item", async () => {
     const f = fixture();
     const approve = session(
-      asAdmin(`select public.approve_submission('${f.sub}', 150); select pg_sleep(3);`),
+      asAdmin(
+        `select public.approve_submission('${f.sub}', 150); select pg_sleep(3);`,
+      ),
     );
     await sleep(1200);
-    const merge = session(asAdmin(`select public.admin_merge_items('${f.s}', '${f.d}');`));
+    const merge = session(
+      asAdmin(`select public.admin_merge_items('${f.s}', '${f.d}');`),
+    );
     check(f, await approve, await merge);
   });
 });

@@ -12,6 +12,8 @@ export const ItemSchema = z
     reorderThreshold: QuantitySchema, // DB: reorder_threshold
     targetStock: QuantitySchema, // DB: target_stock
     active: z.boolean(),
+    /** Set once the item was merged into another one (retired); DB: merged_into */
+    mergedInto: UuidSchema.optional(),
   })
   .superRefine((item, ctx) => {
     if (item.targetStock < item.reorderThreshold) {

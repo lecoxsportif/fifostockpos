@@ -1,7 +1,7 @@
-import { insert, isUuid, patch, read } from "../data/server";
+import { insert, isUuid, patch, read, rpc } from "../data/server";
 import { badInput, badResponse } from "../data/types";
 import { TABLE_SEARCH_MAX } from "../constants";
-import { parseTableState } from "../table/params";
+import { parseTableState, totalOf } from "../table/params";
 import { pagedRead, type Paged } from "../table/server";
 import {
   barcodeLookupPath,
@@ -131,4 +131,54 @@ export async function updateItem(
   return {
     item: parseStoredItem((await patch(token, patchPath(id), out)).text),
   };
+}
+
+export interface MergePreview {
+  /** Every batch of the item (they all move) */
+  batches: number;
+  /** Units in stock: remaining quantity of the approved batches */
+  units: number;
+  submissions: number;
+}
+
+const COUNT = { Prefer: "count=exact" };
+
+/** What a merge of this item would move; read from the database each time it is asked. */
+export async function mergePreview(
+  token: string,
+  id: string,
+): Promise<MergePreview> {
+  if (!isUuid(id)) throw badInput();
+  const [stock, batches, subs] = await Promise.all([
+    read(token, stockPath(id)),
+    read(token, `inventory_batches?select=id&item_id=eq.${id}&limit=1`, COUNT),
+    read(
+      token,
+      `purchase_submissions?select=id&item_id=eq.${id}&limit=1`,
+      COUNT,
+    ),
+  ]);
+  const nb = totalOf(batches.contentRange);
+  const ns = totalOf(subs.contentRange);
+  if (nb === null || ns === null) throw badResponse();
+  return { batches: nb, units: sumStock(stock.text), submissions: ns };
+}
+
+/** `admin_merge_items`: the body is rebuilt from the two ids. */
+export async function mergeItems(
+  token: string,
+  body: Record<string, unknown> | null,
+): Promise<{ done: true }> {
+  if (
+    !body ||
+    !isUuid(body.survivor_id) ||
+    !isUuid(body.duplicate_id) ||
+    body.survivor_id === body.duplicate_id
+  )
+    throw badInput();
+  await rpc(token, "admin_merge_items", {
+    p_survivor: body.survivor_id,
+    p_duplicate: body.duplicate_id,
+  });
+  return { done: true };
 }

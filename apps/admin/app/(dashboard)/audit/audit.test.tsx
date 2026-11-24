@@ -110,6 +110,7 @@ describe("the audit list", () => {
     ["user_role_changed", "Changed role"],
     ["user_deactivated", "Deactivated user"],
     ["user_reactivated", "Reactivated user"],
+    ["items_merged", "Items merged"],
     ["something_new", "something_new"],
   ])("writes %s as %s", async (action, words) => {
     backend.tables.admin_audit_log.push(auditRow({ action }));
@@ -176,8 +177,9 @@ describe("the audit list", () => {
       "Changed role",
       "Deactivated user",
       "Reactivated user",
+      "Items merged",
     ]);
-    expect(AUDIT_ACTIONS).toHaveLength(8);
+    expect(AUDIT_ACTIONS).toHaveLength(9);
     fireEvent.change(screen.getByLabelText("Action"), {
       target: { value: "flag_resolved" },
     });

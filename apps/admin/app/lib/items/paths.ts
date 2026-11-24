@@ -49,7 +49,7 @@ export function listPath(q: ListQuery): string {
 }
 
 export const itemPath = (id: string) =>
-  `items?select=id,name,barcode,unit,reorder_threshold,target_stock,active&id=eq.${id}`;
+  `items?select=id,name,barcode,unit,reorder_threshold,target_stock,active,merged_into&id=eq.${id}`;
 export const patchPath = (id: string) => `items?id=eq.${id}`;
 export const barcodeLookupPath = (barcode: string) =>
   `items?select=id,name&barcode=eq.${encodeURIComponent(barcode)}&limit=1`;

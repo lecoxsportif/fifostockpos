@@ -71,6 +71,7 @@ export function parseStoredItem(text: string) {
     reorder_threshold: num(r.reorder_threshold),
     target_stock: num(r.target_stock),
     active: r.active,
+    merged_into: typeof r.merged_into === "string" ? r.merged_into : null,
   };
 }
 

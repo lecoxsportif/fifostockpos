@@ -71,6 +71,8 @@ export interface StoredItem {
   reorder_threshold: number;
   target_stock: number;
   active: boolean;
+  /** The item this one was merged into (#58); null or missing when it is not retired. */
+  merged_into?: string | null;
 }
 
 export type FieldName = keyof FormValues;

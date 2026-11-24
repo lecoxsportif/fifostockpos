@@ -130,6 +130,18 @@ const ENDPOINTS: [string, () => Promise<Response>][] = [
     () => fetch(`/api/admin/items/${ITEM_ID}/stock`),
   ],
   [
+    "GET /api/admin/items/<id>/merge-preview",
+    () => fetch(`/api/admin/items/${ITEM_ID}/merge-preview`),
+  ],
+  [
+    "POST /api/admin/items/merge",
+    () =>
+      post("/api/admin/items/merge", {
+        survivor_id: ITEM_ID,
+        duplicate_id: SUBMISSION_ID,
+      }),
+  ],
+  [
     "GET /api/admin/items/<id>/batches",
     () => fetch(`/api/admin/items/${ITEM_ID}/batches`),
   ],

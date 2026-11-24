@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS = [
   "user_role_changed",
   "user_deactivated",
   "user_reactivated",
+  "items_merged",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -23,6 +24,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   user_role_changed: "Changed role",
   user_deactivated: "Deactivated user",
   user_reactivated: "Reactivated user",
+  items_merged: "Items merged",
 };
 
 /** The words of an action; an action this app does not know is shown as the server wrote it. */
@@ -34,6 +36,7 @@ const TARGET_LABEL: Record<string, string> = {
   batch: "Batch",
   flag: "Flag",
   user: "User",
+  item: "Item",
 };
 
 export interface AuditRow {
@@ -128,8 +131,28 @@ const short = (id: string) => id.slice(0, 8);
 export const actorLabel = (r: AuditRow) =>
   r.actorEmail ?? `Deleted user ${short(r.actorId)}`;
 
+const nameIn = (obj: unknown, key: string): string | null => {
+  const v = isObj(obj) && isObj(obj[key]) ? obj[key].name : null;
+  return isStr(v) ? v : null;
+};
+
+/** `Merged "<duplicate>" into "<survivor>" (2 batches, 3 submissions)`; null when the entry lacks them. */
+function mergeSummary(r: AuditRow): string | null {
+  const dup = nameIn(r.after, "duplicate");
+  const keep = nameIn(r.after, "survivor");
+  const b = r.after.batches_moved;
+  const s = r.after.submissions_moved;
+  if (dup === null || keep === null || typeof b !== "number") return null;
+  if (typeof s !== "number") return null;
+  return `Merged "${dup}" into "${keep}" (${b} batches, ${s} submissions)`;
+}
+
 /** `Submission 1a2b3c4d`, or `User <e-mail>`. A type this app does not know is shown as written. */
 export function targetLabel(r: AuditRow): string {
+  if (r.action === "items_merged") {
+    const text = mergeSummary(r);
+    if (text !== null) return text;
+  }
   const kind = TARGET_LABEL[r.targetType] ?? r.targetType;
   const detail =
     r.targetType === "user" && r.targetEmail !== null

@@ -20,6 +20,7 @@ import {
   type StoredItem,
 } from "../../lib/items/validate";
 import { SessionEnded } from "../../lib/ui/session-ended";
+import { MergeItem } from "./[id]/merge-item";
 
 type Busy = "save" | "check" | "deactivate" | "reactivate" | null;
 
@@ -374,6 +375,8 @@ export function ItemEditor({
                   ? "Deactivating..."
                   : "Deactivate"}
             </button>
+          ) : stored.merged_into ? (
+            <p className="tag">Merged into another item</p>
           ) : (
             <button
               type="button"
@@ -383,6 +386,9 @@ export function ItemEditor({
               {busy === "reactivate" ? "Reactivating..." : "Reactivate"}
             </button>
           )}
+          {stored.active && !stored.merged_into ? (
+            <MergeItem item={{ id: stored.id, name: stored.name }} />
+          ) : null}
         </section>
       ) : null}
     </main>

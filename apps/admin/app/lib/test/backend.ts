@@ -15,6 +15,8 @@ import { GET as approvalsRoute } from "../../api/admin/approvals/route";
 import { GET as auditRoute } from "../../api/admin/audit/route";
 import { GET as auditOneRoute } from "../../api/admin/audit/[id]/route";
 import { POST as adjustRoute } from "../../api/admin/batches/adjust/route";
+import { POST as mergeRoute } from "../../api/admin/items/merge/route";
+import { GET as mergePreviewRoute } from "../../api/admin/items/[id]/merge-preview/route";
 import {
   GET as itemOneRoute,
   PATCH as itemPatchRoute,
@@ -312,6 +314,8 @@ export interface Backend {
   tables: {
     items: Row[];
     inventory_batches: Row[];
+    /** Rows of `purchase_submissions` read by `item_id` (the merge preview); the approvals queue uses `submissions` */
+    purchase_submissions: Row[];
     admin_shifts: Row[];
     sales: Row[];
     refunds: Row[];
@@ -360,6 +364,7 @@ export function installBackend(): Backend {
     tables: {
       items: [],
       inventory_batches: [],
+      purchase_submissions: [],
       admin_shifts: [],
       sales: [],
       refunds: [],
@@ -455,6 +460,42 @@ export function installBackend(): Backend {
     return { status: 200, body: null };
   };
 
+  /** `admin_merge_items`: the same refusals and moves as the database function. */
+  const mergeItems = (body: Record<string, unknown>): Answer => {
+    const t = backend.tables;
+    const s = t.items.find((r) => r.id === body.p_survivor);
+    const d = t.items.find((r) => r.id === body.p_duplicate);
+    const refuse = (code: string): Answer => ({ status: 400, body: { code } });
+    if (body.p_survivor === body.p_duplicate) return refuse("22023");
+    if (!s || !d) return refuse("P0002");
+    if (d.merged_into || s.merged_into || s.active === false)
+      return refuse("55000");
+    let batches = 0;
+    let submissions = 0;
+    for (const b of t.inventory_batches)
+      if (b.item_id === d.id) {
+        b.item_id = s.id;
+        batches++;
+      }
+    for (const r of t.purchase_submissions)
+      if (r.item_id === d.id) {
+        r.item_id = s.id;
+        submissions++;
+      }
+    settle(s.id);
+    d.active = false;
+    d.merged_into = s.id;
+    return {
+      status: 200,
+      body: {
+        survivor_id: s.id,
+        duplicate_id: d.id,
+        batches_moved: batches,
+        submissions_moved: submissions,
+      },
+    };
+  };
+
   const answerFunction = (call: Call): Answer => {
     const body = (call.body ?? {}) as Record<string, unknown>;
     backend.functionCalls.push({
@@ -542,6 +583,7 @@ export function installBackend(): Backend {
         }
       }
       if (name === "adjust_stock") return adjustStock(body);
+      if (name === "admin_merge_items") return mergeItems(body);
       if (name === "admin_profit_report")
         return {
           status: 200,
@@ -566,6 +608,12 @@ export function installBackend(): Backend {
       return { status: 200, body: rows.slice(offset, offset + limit) };
     }
     if (table === "purchase_submissions") {
+      if (q.has("item_id"))
+        return readTable(
+          backend.tables.purchase_submissions,
+          q,
+          call.headers.Prefer,
+        );
       const id = q.get("id");
       if (id !== null) {
         const row = backend.records.get(`purchase_submissions:${id.slice(3)}`);
@@ -687,6 +735,8 @@ export function installBackend(): Backend {
       return (r) => lookupRoute(r);
     if (p === "/api/admin/batches/adjust" && method === "POST")
       return (r) => adjustRoute(r);
+    if (p === "/api/admin/items/merge" && method === "POST")
+      return (r) => mergeRoute(r);
     const itemSub = /^\/api\/admin\/items\/([^/]+)(\/.*)?$/.exec(p);
     if (itemSub) {
       const sub = itemSub[2] ?? "";
@@ -694,6 +744,8 @@ export function installBackend(): Backend {
         return (r, ctx) => itemOneRoute(r, ctx);
       if (sub === "" && method === "PATCH")
         return (r, ctx) => itemPatchRoute(r, ctx);
+      if (sub === "/merge-preview" && method === "GET")
+        return (r, ctx) => mergePreviewRoute(r, ctx);
       if (sub === "/stock" && method === "GET")
         return (r, ctx) => itemStockRoute(r, ctx);
       if (sub === "/batches" && method === "GET")
