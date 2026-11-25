@@ -1,6 +1,6 @@
 import { RootGate } from "../src/auth/guards";
-import { getAuthService } from "../src/runtime";
+import { getAuthService, getPushDevice } from "../src/runtime";
 
 export default function RootLayout() {
-  return <RootGate service={getAuthService()} />;
+  return <RootGate service={getAuthService()} pushDevice={getPushDevice()} />;
 }

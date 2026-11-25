@@ -1,35 +1,65 @@
 import { Redirect, Stack } from "expo-router";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { AuthProvider, homeHref, useAuthState } from "./provider";
-import type { Access } from "./types";
+import type { Access, AuthState } from "./types";
 import type { AuthService } from "./service";
 import { SyncHeader } from "../sync/SyncHeader";
+import { PushTapRouter } from "../notifications/components";
+import type { PushDevice } from "../notifications/device";
+import { clearPendingTap, peekPendingTarget } from "../notifications/tap";
+
+/**
+ * The user's home, or the low-stock list when a push was tapped before they were signed in. The
+ * remembered tap is forgotten once a signed-in user has been routed (an Admin to the list,
+ * anyone else home).
+ */
+function useLandingHref(state: AuthState): string {
+  const target = peekPendingTarget(state);
+  const signedIn = state.status === "signedIn";
+  useEffect(() => {
+    if (signedIn) clearPendingTap();
+  }, [signedIn]);
+  return target ?? homeHref(state);
+}
 
 /** Providers plus the Loading gate: no route renders (or redirects) until storage is read. */
-export function RootGate({ service }: { service: AuthService }) {
+export function RootGate({
+  service,
+  pushDevice,
+}: {
+  service: AuthService;
+  /** Opens the low-stock list when a push is tapped (#61); absent in tests that do not need it. */
+  pushDevice?: PushDevice;
+}) {
   return (
     <AuthProvider service={service}>
-      <Gate />
+      <Gate pushDevice={pushDevice} />
     </AuthProvider>
   );
 }
 
-function Gate() {
+function Gate({ pushDevice }: { pushDevice?: PushDevice }) {
   const state = useAuthState();
   if (state.status === "loading") return <Text>Loading</Text>;
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <>
+      <Stack screenOptions={{ headerShown: false }} />
+      {pushDevice ? <PushTapRouter device={pushDevice} /> : null}
+    </>
+  );
 }
 
 /** `/`: always on to the user's home. */
 export function HomeRedirect() {
-  return <Redirect href={homeHref(useAuthState())} />;
+  return <Redirect href={useLandingHref(useAuthState())} />;
 }
 
 /** (auth) group: only for signed-out users. */
 export function AuthGroupLayout() {
   const state = useAuthState();
-  if (state.status === "signedIn") return <Redirect href={homeHref(state)} />;
+  const href = useLandingHref(state);
+  if (state.status === "signedIn") return <Redirect href={href} />;
   return <Stack screenOptions={{ headerShown: false }} />;
 }
 

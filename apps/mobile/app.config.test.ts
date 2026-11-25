@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import type { ExpoConfig } from "expo/config";
-import appConfig, { buildConfig, UPDATES_URL } from "./app.config";
+import appConfig, {
+  buildConfig,
+  EAS_PROJECT_ID,
+  UPDATES_URL,
+} from "./app.config";
 
 const CASES: [string | undefined, string, string][] = [
   ["development", "FIFO Stock & POS (Dev)", "com.fifostockpos.mobile.dev"],
@@ -112,5 +116,48 @@ describe("eas.json", () => {
     expect(raw).not.toMatch(
       /EXPO_PUBLIC|https?:|supabase|powersync|key|token/i,
     );
+  });
+});
+
+describe("push notifications (#61)", () => {
+  const plugins = () => buildConfig("production").plugins as unknown[];
+
+  it("adds the expo-notifications config plugin with the low-stock channel", () => {
+    const entry = plugins().find(
+      (p) => Array.isArray(p) && p[0] === "expo-notifications",
+    ) as [string, Record<string, unknown>];
+    expect(entry).toBeDefined();
+    expect(entry[1].defaultChannel).toBe("low-stock");
+  });
+
+  it("hands the EAS project id to the app, equal to the one in the updates url", () => {
+    for (const v of ["development", "preview", "production"]) {
+      expect(buildConfig(v).extra?.eas).toEqual({ projectId: EAS_PROJECT_ID });
+    }
+    expect(UPDATES_URL.endsWith(`/${EAS_PROJECT_ID}`)).toBe(true);
+  });
+
+  it("points the Android build at the Firebase file only when EAS provides one", () => {
+    const before = process.env.GOOGLE_SERVICES_JSON;
+    try {
+      delete process.env.GOOGLE_SERVICES_JSON;
+      expect(buildConfig("production").android).not.toHaveProperty(
+        "googleServicesFile",
+      );
+      process.env.GOOGLE_SERVICES_JSON = "/eas/google-services.json";
+      expect(buildConfig("production").android?.googleServicesFile).toBe(
+        "/eas/google-services.json",
+      );
+    } finally {
+      if (before === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+      else process.env.GOOGLE_SERVICES_JSON = before;
+    }
+  });
+
+  it("commits no Firebase file and no key", () => {
+    const ignore = readFileSync(`${__dirname}/../../.gitignore`, "utf8");
+    expect(ignore).toMatch(/^google-services\.json$/m);
+    const source = readFileSync(`${__dirname}/app.config.ts`, "utf8");
+    expect(source).not.toMatch(/AIza[0-9A-Za-z_-]{30,}|private_key/);
   });
 });

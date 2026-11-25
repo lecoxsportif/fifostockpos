@@ -478,3 +478,7 @@ Code: `apps/mobile/src/admin/approvals/` (`queue.ts` requests and parsing, `form
 ## Mobile builds
 
 How to build, install, update and roll back the staff-phone app, and how to recover a lost phone: [`_docs/mobile-builds.md`](_docs/mobile-builds.md).
+
+## Low-stock push notifications
+
+Admin phones get a push when an item falls below its reorder threshold (#61). The code is in place; delivery needs the owner's Firebase, EAS and Supabase setup, a new native build and a check on a real phone: [`_docs/push-notifications.md`](_docs/push-notifications.md).

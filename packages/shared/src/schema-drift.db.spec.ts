@@ -70,6 +70,11 @@ const noSchemaYet: Record<string, string> = {
   refund_allocations: "FIFO refund allocation, written by the database only",
   purchase_photos: "photo integrity record, written by the database only",
   item_price_state: "derived price state, maintained by the database only",
+  device_tokens:
+    "push tokens of Admin phones, written by register_device_token (#61)",
+  low_stock_state: "low-stock push state, maintained by triggers only (#61)",
+  push_outbox:
+    "push messages, written by triggers and read by an Edge Function (#61)",
 };
 
 const enumMappings: EnumMapping[] = [

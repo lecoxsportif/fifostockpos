@@ -7,6 +7,11 @@ import type { ExpoConfig } from "expo/config";
 export const UPDATES_URL =
   "https://u.expo.dev/00000000-0000-0000-0000-000000000000";
 
+/** The id at the end of UPDATES_URL: the EAS project id push tokens are issued for (#61). */
+export const EAS_PROJECT_ID = UPDATES_URL.slice(
+  UPDATES_URL.lastIndexOf("/") + 1,
+);
+
 export type AppVariant = "development" | "preview" | "production";
 
 const VARIANTS: Record<AppVariant, { name: string; id: string }> = {
@@ -38,6 +43,9 @@ export function buildConfig(value: string | undefined): ExpoConfig {
     plugins: [
       "expo-router",
       "expo-secure-store",
+      // Low-stock push (#61). Needs a new native build; an OTA update cannot add it. The
+      // Android notification channel is created in code (src/notifications/expo.ts).
+      ["expo-notifications", { defaultChannel: "low-stock" }],
       [
         "expo-camera",
         {
@@ -61,10 +69,18 @@ export function buildConfig(value: string | undefined): ExpoConfig {
         },
       ],
     ],
-    android: { package: id },
+    android: {
+      package: id,
+      // The Firebase file for FCM (#61). Never committed: EAS provides it as a file environment
+      // variable (_docs/push-notifications.md). Unset, the key is left out and the build works
+      // without push.
+      ...(process.env.GOOGLE_SERVICES_JSON
+        ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }
+        : {}),
+    },
     ios: { bundleIdentifier: id },
     // Read at runtime through expo-constants (src/db/variant.ts).
-    extra: { appVariant },
+    extra: { appVariant, eas: { projectId: EAS_PROJECT_ID } },
     // An update only reaches builds of the same app version.
     runtimeVersion: { policy: "appVersion" },
     updates: { url: UPDATES_URL },

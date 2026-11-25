@@ -43,3 +43,8 @@ double_confirm_changes = true
 [db.seed]
 enabled = true
 sql_paths = ["./seed.sql"]
+
+# The low-stock push function (#61) is called by the database with a shared secret, not a user
+# JWT, so the gateway must not verify a JWT for it. It checks the secret itself.
+[functions.low-stock-push]
+verify_jwt = false

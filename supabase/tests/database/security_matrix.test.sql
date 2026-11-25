@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2469);
+select plan(2750);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -143,6 +143,12 @@ from owners;
 insert into public.stock_adjustments (id, batch_id, quantity_change, category, reason, adjusted_by)
 values ('ad100000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', -1,
   'damaged', 'fixture', '00000000-0000-0000-0000-0000000000a1');
+
+-- Device tokens (#61): one for the Admin a1 and one for the inactive Admin a2, so "own" is
+-- one row and "0 rows" for everyone else proves hiding, not an empty table.
+insert into public.device_tokens (user_id, token) values
+  ('00000000-0000-0000-0000-0000000000a1', 'ExponentPushToken[matrixa1]'),
+  ('00000000-0000-0000-0000-0000000000a2', 'ExponentPushToken[matrixa2]');
 
 -- One audit entry by the Admin a1 (direct insert as postgres), so "0 rows" proves hiding.
 insert into public.audit_log (id, actor_id, action, target_type, target_id, before, after)
@@ -444,6 +450,35 @@ select pg_temp.s('item_price_state', 'update', $q$update public.item_price_state
 select pg_temp.s('item_price_state', 'delete', 'delete from public.item_price_state', null,
   'P', 'P', 'P', 'P', 'P', null, 'P');
 
+-- device_tokens (#61): an active Admin reads their own rows; every write goes through
+-- register_device_token and unregister_device_token (function matrix below).
+select pg_temp.s('device_tokens', 'select', 'select * from public.device_tokens', 2,
+  'ok:1', 'ok:0', 'ok:0', 'ok:0', 'P', 'ok:2');
+select pg_temp.s('device_tokens', 'insert',
+  $q$insert into public.device_tokens (user_id, token) values ({u}, 'ExponentPushToken[matrixnew]')$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('device_tokens', 'update', $q$update public.device_tokens set token = 'ExponentPushToken[matrixupd]'$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('device_tokens', 'delete', 'delete from public.device_tokens', null,
+  'P', 'P', 'P', 'P', 'P', null);
+
+-- low_stock_state and push_outbox (#61): closed to every API role. service_role and the owner
+-- can read them (the Edge Function reads the outbox); their writes are not asserted.
+select pg_temp.s(t, 'select', 'select * from public.' || t, null, 'P', 'P', 'P', 'P', 'P', null)
+from unnest(array['low_stock_state', 'push_outbox']) t;
+select pg_temp.s(t, 'delete', 'delete from public.' || t, null, 'P', 'P', 'P', 'P', 'P', null)
+from unnest(array['low_stock_state', 'push_outbox']) t;
+select pg_temp.s('low_stock_state', 'insert',
+  $q$insert into public.low_stock_state (item_id) values ('10000000-0000-0000-0000-000000000002')$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('low_stock_state', 'update', 'update public.low_stock_state set pending_txid = 1', null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('push_outbox', 'insert',
+  $q$insert into public.push_outbox (kind, title, body) values ('low_stock', 'Low stock', 'x')$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+select pg_temp.s('push_outbox', 'update', $q$update public.push_outbox set body = 'y'$q$, null,
+  'P', 'P', 'P', 'P', 'P', null);
+
 -- views
 select pg_temp.s('my_shifts', 'select',
   'select id, opened_at, opening_float, closed_at, counted_cash, created_at from public.my_shifts', 9,
@@ -501,7 +536,7 @@ select pg_temp.s('admin_shopping_list', 'update', $q$update public.admin_shoppin
 select pg_temp.s('admin_shopping_list', 'delete', 'delete from public.admin_shopping_list', null,
   'PV', 'PV', 'PV', 'PV', 'PV', null);
 
--- TRUNCATE, with and without cascade, on all 16 tables: P for everyone but the owner and
+-- TRUNCATE, with and without cascade, on all 19 tables: P for everyone but the owner and
 -- service_role. The append-only tables also stop those two (statement triggers, 23000).
 select pg_temp.s(t, 'truncate' || x,
   'truncate public.' || t || x, null, 'P', 'P', 'P', 'P', 'P',
@@ -511,7 +546,7 @@ select pg_temp.s(t, 'truncate' || x,
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
   'refund_allocations', 'shifts', 'purchase_photos', 'item_price_state', 'stock_adjustments',
-  'audit_log']) t, unnest(array['', ' cascade']) x;
+  'audit_log', 'device_tokens', 'low_stock_state', 'push_outbox']) t, unnest(array['', ' cascade']) x;
 
 -- Exceptions to the column rule: the profiles row of a user with no profile or no sub does
 -- not exist, so "own" is 0 rows for them.
@@ -559,7 +594,11 @@ insert into m_funcs values
   ('adjust_stock', false, true), ('inventory_batches_set_active', false, false),
   ('admin_assign_new_user', false, false), ('admin_set_user_role', false, false),
   ('admin_set_user_active', false, false), ('audit_write', false, false),
-  ('admin_merge_items', false, true), ('purchase_submissions_redirect_merged', false, false);
+  ('admin_merge_items', false, true), ('purchase_submissions_redirect_merged', false, false),
+  ('register_device_token', false, true), ('unregister_device_token', false, true),
+  ('low_stock_dispatch', false, false), ('low_stock_sync', false, false),
+  ('low_stock_batches_changed', false, false), ('low_stock_items_changed', false, false),
+  ('low_stock_flush', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
 -- function itself before any id lookup, so an unknown id still gives 42501 and not P0002.
@@ -718,6 +757,25 @@ insert into ovr values
   ('purchase_photos_guard_update', 'execute', 'service_role', 'PF'),
   ('purchase_submissions_redirect_merged', 'execute', 'service_role', 'PF');
 
+-- Push notification (#61). register_device_token and unregister_device_token are for signed-in
+-- users (an Admin registers; any signed-in user may remove their own row on sign-out). The
+-- internal functions are executable by nobody, service_role included.
+select pg_temp.f('register_device_token', 'execute',
+  $q$select public.register_device_token('ExponentPushToken[matrixreg]')$q$,
+  'ok:1', 'ERR:42501:only an active admin can register a device',
+  'ERR:42501:only an active admin can register a device',
+  'ERR:42501:only an active admin can register a device', 'PF',
+  'ERR:42501:only an active admin can register a device');
+select pg_temp.f('unregister_device_token', 'execute',
+  $q$select public.unregister_device_token('ExponentPushToken[matrixa1]')$q$,
+  'ok:1', 'ok:1', 'ok:1', 'ok:1', 'PF', 'ok:1');
+select pg_temp.f(t, 'execute', q, 'PF', 'PF', 'PF', 'PF', 'PF', null)
+from (values ('low_stock_dispatch', 'select public.low_stock_dispatch(1)'),
+  ('low_stock_sync', 'select public.low_stock_sync(array[gen_random_uuid()], array[]::uuid[])'),
+  ('low_stock_batches_changed', 'select public.low_stock_batches_changed()'),
+  ('low_stock_items_changed', 'select public.low_stock_items_changed()'),
+  ('low_stock_flush', 'select public.low_stock_flush()')) v(t, q);
+
 -- User management (#44). Execute for service_role only (the Edge Function). service_role and
 -- the owner run as actor a1 (an active Admin) on the target d1.
 select pg_temp.f('admin_assign_new_user', 'execute',
@@ -777,7 +835,7 @@ insert into m_rels values
   ('profiles', 'r'), ('items', 'r'), ('purchase_submissions', 'r'), ('inventory_batches', 'r'),
   ('sales', 'r'), ('sale_lines', 'r'), ('sale_line_allocations', 'r'),
   ('sale_line_shortfalls', 'r'), ('flags', 'r'), ('refunds', 'r'), ('refund_allocations', 'r'),
-  ('shifts', 'r'), ('purchase_photos', 'r'), ('item_price_state', 'r'), ('stock_adjustments', 'r'), ('audit_log', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
+  ('shifts', 'r'), ('purchase_photos', 'r'), ('item_price_state', 'r'), ('stock_adjustments', 'r'), ('audit_log', 'r'), ('device_tokens', 'r'), ('low_stock_state', 'r'), ('push_outbox', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
   ('item_prices', 'v'), ('admin_low_stock', 'v'), ('admin_shopping_list', 'v'),
   ('admin_audit_log', 'v');
 
@@ -787,7 +845,7 @@ insert into m_grants
 select t, 'authenticated', 'SELECT', null
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
-  'refund_allocations', 'stock_adjustments', 'audit_log', 'my_shifts', 'admin_shifts', 'item_prices',
+  'refund_allocations', 'stock_adjustments', 'audit_log', 'device_tokens', 'my_shifts', 'admin_shifts', 'item_prices',
   'admin_low_stock', 'admin_shopping_list', 'admin_audit_log']) t;
 insert into m_grants
 select 'items', 'authenticated', 'INSERT', c
@@ -828,6 +886,7 @@ insert into m_policies values
   ('flags', 'flags_select_admin', 'SELECT'),
   ('stock_adjustments', 'stock_adjustments_select_admin', 'SELECT'),
   ('audit_log', 'audit_log_select_admin', 'SELECT'),
+  ('device_tokens', 'device_tokens_select_admin', 'SELECT'),
   ('refund_allocations', 'refund_allocations_select_admin', 'SELECT'),
   ('sales', 'sales_select_admin', 'SELECT'), ('sales', 'sales_select_own', 'SELECT'),
   ('sales', 'sales_insert_cashier', 'INSERT'),
@@ -844,9 +903,9 @@ insert into m_policies values
 -- RLS on for every table, off for none, and the check can fail.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity $$,
-  'RLS is on for all 16 tables');
+  'RLS is on for all 19 tables');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind in ('r','p')), 16, 'there are exactly 16 tables');
+  where n.nspname = 'public' and c.relkind in ('r','p')), 19, 'there are exactly 19 tables');
 alter table public.items disable row level security;
 select is((select string_agg(c.relname::text, ',') from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity),
@@ -982,13 +1041,13 @@ select is(pg_temp.run(c.principal, c.sql), c.expected,
 from cells c
 order by c.sid, c.principal;
 
--- REFERENCES and TRIGGER on all 16 tables: none for anon and authenticated.
+-- REFERENCES and TRIGGER on all 19 tables: none for anon and authenticated.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r'
     and (has_table_privilege('anon', c.oid, 'references') or has_table_privilege('anon', c.oid, 'trigger')
       or has_table_privilege('authenticated', c.oid, 'references')
       or has_table_privilege('authenticated', c.oid, 'trigger')) $$,
-  'REFERENCES and TRIGGER are P for anon and authenticated on all 16 tables');
+  'REFERENCES and TRIGGER are P for anon and authenticated on all 19 tables');
 
 -- ======================================================================================
 -- E and F. Awkward cases

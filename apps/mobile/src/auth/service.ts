@@ -28,6 +28,12 @@ export interface AuthServiceOptions {
   store: KeyValueStore;
   /** Called at most once per service, lazily, and only for Cashier and Buyer. */
   createDataLayer: (session: AuthSession) => DataLayerPort;
+  /**
+   * Admin sign-out only: removes this phone's push token on the server (#61). Called before the
+   * session is dropped, waited for at most SIGN_OUT_TIMEOUT_MS, and its failure never blocks the
+   * sign-out.
+   */
+  onAdminSignOut?: () => Promise<void>;
   /** Epoch ms. */
   now?: () => number;
 }
@@ -222,6 +228,24 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     Promise.race([client.signOut(accessToken), timeout])
       .catch(() => undefined)
       .finally(() => clearTimeout(timer));
+  }
+
+  /** Best effort and bounded: nothing here may keep a user from signing out. */
+  async function runAdminSignOutHook(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SIGN_OUT_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([
+        Promise.resolve().then(() => opts.onAdminSignOut?.()),
+        timeout,
+      ]);
+    } catch {
+      // ignored on purpose
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function connectInBackground(): void {
@@ -451,6 +475,8 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
         return { kind: "failed", message: MSG.signOutFailed };
       }
     }
+
+    if (p.role === "admin" && opts.onAdminSignOut) await runAdminSignOutHook();
 
     const results = await Promise.allSettled([
       store.deleteItem(SESSION_KEY),

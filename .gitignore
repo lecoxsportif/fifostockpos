@@ -12,3 +12,7 @@ next-env.d.ts
 !apps/mobile/.env.production.example
 !apps/admin/.env.example
 tsconfig.tsbuildinfo
+
+# Firebase client config for FCM push (#61): provided to the build by EAS, never committed
+google-services.json
+GoogleService-Info.plist

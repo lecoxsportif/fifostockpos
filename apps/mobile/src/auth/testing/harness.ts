@@ -197,6 +197,8 @@ export function makeEnv(
     client?: FakeClient;
     /** A real data layer (for example over FakeDatabase) instead of the mock. */
     dataLayer?: DataLayerPort;
+    /** The Admin sign-out hook (#61). */
+    onAdminSignOut?: () => Promise<void>;
   } = {},
 ): Env {
   const clock = { ms: T0 };
@@ -252,6 +254,7 @@ export function makeEnv(
   const service = createAuthService({
     client,
     store,
+    onAdminSignOut: opts.onAdminSignOut,
     createDataLayer: (session) => {
       layerCreated(session);
       return opts.dataLayer ?? (layer as unknown as DataLayerPort);
