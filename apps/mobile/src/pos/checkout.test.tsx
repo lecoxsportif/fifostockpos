@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "expo-router/testing-library";
 import { router } from "expo-router";
+import { Share } from "react-native";
 import { ACCOUNTS, makeEnv, seedStore } from "../auth/testing/harness";
 import { MSG } from "../auth/messages";
 import type { DataLayerPort } from "../auth/types";
@@ -918,7 +919,7 @@ describe("E. sales are final", () => {
     await screen.findByText("Sale completed");
     expect(
       screen.getAllByRole("button").map((b) => b.props.accessibilityLabel),
-    ).toEqual(["New sale"]);
+    ).toEqual(["Share receipt", "New sale"]);
     const before = JSON.stringify({
       sales: t.db.snapshot().sales,
       lines: t.db.snapshot().sale_lines,
@@ -1019,5 +1020,129 @@ describe("F. privacy and accessibility", () => {
     ];
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+});
+
+describe("R. Share receipt", () => {
+  const SHARED = { action: Share.sharedAction, activityType: undefined };
+  const DISMISSED = { action: Share.dismissedAction, activityType: undefined };
+  const EXPECTED = [
+    "14 Nov 2026, 10:00",
+    "Milk tin, 400g tin",
+    "  3 x GHS 12.50 = GHS 37.50",
+    "Pepper, sachet",
+    "  1 x GHS 0.05 = GHS 0.05",
+    "Total: GHS 37.55",
+    "Paid by Mobile Money",
+    "Thank you",
+  ];
+  async function confirmed(opts: { offline?: boolean } = {}) {
+    const t = await mount(opts);
+    await addAll([["Milk tin", 3], ["Pepper"]]);
+    await openCart();
+    await fireEvent.press(radio("Mobile Money"));
+    await fireEvent.changeText(field(), "MM-77");
+    await press("Complete Sale");
+    await screen.findByText("Sale completed");
+    return t;
+  }
+
+  it("R1: the cart screen has no Share receipt; the confirmation has it between Paid by and New sale", async () => {
+    await cartWith(null, [["Milk tin"]]);
+    expect(screen.queryByRole("button", { name: "Share receipt" })).toBeNull();
+    await fireEvent.press(radio("Cash"));
+    await press("Complete Sale");
+    await screen.findByText("Sale completed");
+    expect(btn("Share receipt").props.accessibilityRole).toBe("button");
+    const order = screen
+      .queryAllByText(/Sale completed|^Total:|^Paid by|Share receipt|New sale/)
+      .map((n) => [n.props.children].flat(5).join(""));
+    expect(order).toEqual([
+      "Sale completed",
+      "Total: GHS 12.50",
+      "Paid by Cash",
+      "Share receipt",
+      "New sale",
+    ]);
+    expect(allText()).not.toMatch(
+      /cost|margin|profit|expected|variance|stock|batch/i,
+    );
+  });
+
+  it("R2: shares the exact receipt once, with only a message, and writes nothing", async () => {
+    const spy = jest.spyOn(Share, "share").mockResolvedValue(SHARED);
+    const t = await confirmed();
+    const before = JSON.stringify(t.db.snapshot());
+    await press("Share receipt");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]).toEqual([{ message: EXPECTED.join("\n") }]);
+    expect(JSON.stringify(t.db.snapshot())).toBe(before);
+    expect(await t.layer.pendingCount()).toBe(3);
+    const { message } = spy.mock.calls[0]![0] as { message: string };
+    expect(message).not.toMatch(/MM-77|[0-9a-f]{8}-[0-9a-f]{4}/);
+    expect(screen.getByText("Total: GHS 37.55")).toBeTruthy();
+  });
+
+  it("R3: works offline with the fetch spy never called", async () => {
+    const spy = jest.spyOn(Share, "share").mockResolvedValue(SHARED);
+    const t = await confirmed({ offline: true });
+    await press("Share receipt");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(t.fetchSpy).not.toHaveBeenCalled();
+    expect(allText().replace(/^Offline$/m, "")).not.toMatch(/offline/i);
+  });
+
+  it("R4: disabled while the sheet is open, a double tap shares once, enabled again after", async () => {
+    let finish: (v: typeof SHARED) => void = () => {};
+    const spy = jest.spyOn(Share, "share").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await confirmed();
+    await pressTwice(btn("Share receipt"));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(btn("Share receipt").props.accessibilityState.disabled).toBe(true);
+    await act(async () => finish(SHARED));
+    expect(btn("Share receipt").props.accessibilityState.disabled).toBe(false);
+  });
+
+  it("R5: dismissing shows nothing and the same receipt can be shared again", async () => {
+    const spy = jest.spyOn(Share, "share").mockResolvedValue(DISMISSED);
+    await confirmed();
+    await press("Share receipt");
+    expect(screen.queryByText(/Could not share/)).toBeNull();
+    expect(btn("Share receipt").props.accessibilityState.disabled).toBe(false);
+    await press("Share receipt");
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1]).toEqual(spy.mock.calls[0]);
+  });
+
+  it("R6: a rejected share shows the alert, keeps the confirmation, and can be retried", async () => {
+    const spy = jest.spyOn(Share, "share").mockRejectedValue(new Error("no"));
+    await confirmed();
+    await press("Share receipt");
+    const alert = await screen.findByText(
+      "Could not share the receipt. Try again.",
+    );
+    expect(alert.props.accessibilityRole).toBe("alert");
+    expect(screen.getByText("Sale completed")).toBeTruthy();
+    expect(btn("Share receipt").props.accessibilityState.disabled).toBe(false);
+    spy.mockResolvedValue(SHARED);
+    await press("Share receipt");
+    expect(screen.queryByText(/Could not share/)).toBeNull();
+  });
+
+  it("R7: after New sale there is no Share receipt and no trace of the receipt", async () => {
+    jest.spyOn(Share, "share").mockResolvedValue(SHARED);
+    await confirmed();
+    await press("Share receipt");
+    await press("New sale");
+    await screen.findByText("Cart: 0 items");
+    await press("View cart");
+    await waitFor(() => expect(screen).toHavePathname("/pos/cart"));
+    expect(screen.queryByRole("button", { name: "Share receipt" })).toBeNull();
+    expect(allText()).not.toMatch(/Thank you|Milk tin|Share receipt/);
   });
 });

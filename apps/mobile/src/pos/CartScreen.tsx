@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -21,6 +22,7 @@ import {
   type CartLine,
   type SaleAttempt,
 } from "./cart";
+import { RECEIPT_SHOP_NAME, buildReceipt, type ReceiptLine } from "./receipt";
 import { useOpenShift } from "./shift";
 
 type Method = "cash" | "card" | "mobile_money";
@@ -42,6 +44,8 @@ const TOO_LARGE = "The total is too large. Remove or reduce items.";
 interface Done {
   totalPesewas: number;
   method: Method;
+  /** Built when the sale completes; the cart is cleared by then. */
+  receipt: string;
 }
 
 /** Cart review, payment method and Complete Sale; then the confirmation. */
@@ -134,6 +138,13 @@ export function CartScreen() {
         })),
       });
       let recorded = snapshotTotal;
+      let receiptTime = new Date().toISOString();
+      let receiptLines: ReceiptLine[] = snapshot.map((l) => ({
+        name: l.name,
+        unit: l.unit,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+      }));
       try {
         const stored = await layer.sales.get(saleId);
         if (stored) {
@@ -141,12 +152,31 @@ export function CartScreen() {
           for (const l of stored.lines)
             sum += BigInt(l.quantity) * BigInt(l.chargedUnitPrice);
           recorded = Number(sum);
+          receiptTime = stored.deviceTime;
+          receiptLines = stored.lines.map((l) => {
+            const cartLine = snapshot.find((c) => c.itemId === l.itemId);
+            return {
+              name: cartLine?.name ?? l.item?.name,
+              unit: cartLine?.unit ?? l.item?.unit,
+              quantity: l.quantity,
+              unitPrice: l.chargedUnitPrice,
+            };
+          });
         }
       } catch {
         // The sale is stored; the total of the snapshot is the same number.
       }
       cart.clear();
-      completed = { totalPesewas: recorded, method: chosen };
+      completed = {
+        totalPesewas: recorded,
+        method: chosen,
+        receipt: buildReceipt({
+          shopName: RECEIPT_SHOP_NAME,
+          deviceTime: receiptTime,
+          method: chosen,
+          lines: receiptLines,
+        }),
+      };
     } catch (e) {
       setFailure(
         e instanceof DifferentUserError
@@ -261,6 +291,33 @@ export function CartScreen() {
 }
 
 function Confirmation({ done }: { done: Done }) {
+  const [sharing, setSharing] = useState(false);
+  const [shareFailed, setShareFailed] = useState(false);
+  // A ref, not state: two presses in the same frame share once.
+  const busy = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const share = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setSharing(true);
+    setShareFailed(false);
+    try {
+      await Share.share({ message: done.receipt });
+    } catch {
+      if (alive.current) setShareFailed(true);
+    } finally {
+      busy.current = false;
+      if (alive.current) setSharing(false);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={local.content}>
       <Text
@@ -272,6 +329,14 @@ function Confirmation({ done }: { done: Done }) {
       </Text>
       <Text style={styles.sub}>{`Total: ${formatGhs(done.totalPesewas)}`}</Text>
       <Text style={styles.sub}>{`Paid by ${labelOf(done.method)}`}</Text>
+      <Button
+        title="Share receipt"
+        disabled={sharing}
+        onPress={() => void share()}
+      />
+      {shareFailed ? (
+        <Alert>Could not share the receipt. Try again.</Alert>
+      ) : null}
       <Button title="New sale" onPress={() => router.navigate("/pos")} />
     </ScrollView>
   );
