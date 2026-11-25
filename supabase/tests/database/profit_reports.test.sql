@@ -33,7 +33,7 @@ begin
   end loop;
 end
 $$;
-select plan(150);
+select plan(184);
 
 -- The security migration (#16) removes the PUBLIC execute default on new functions, so the
 -- temporary helpers below must be granted back to be callable after `set local role`.
@@ -74,6 +74,16 @@ create function pg_temp.p(per text, s date, e date, b date) returns text languag
     trim_scale(r.revenue_cash), trim_scale(r.revenue_card), trim_scale(r.revenue_mobile_money),
     trim_scale(r.cogs), trim_scale(r.gross_profit), trim_scale(r.margin_percent), trim_scale(r.oversold_units))
   from public.admin_profit_report(per, s, e) r where r.period_start = b $$;
+-- Shrinkage cells of one bucket: 'damaged|missing|found|other|shrinkage|profit_after_shrinkage'.
+create function pg_temp.sh(per text, s date, e date, b date) returns text language sql as $$
+  select concat_ws('|', trim_scale(r.shrinkage_damaged), trim_scale(r.shrinkage_missing), trim_scale(r.shrinkage_found),
+    trim_scale(r.shrinkage_other), trim_scale(r.shrinkage), trim_scale(r.profit_after_shrinkage))
+  from public.admin_profit_report(per, s, e) r where r.period_start = b $$;
+-- The same six cells of one item row.
+create function pg_temp.shi(s date, e date, nm text) returns text language sql as $$
+  select concat_ws('|', trim_scale(r.shrinkage_damaged), trim_scale(r.shrinkage_missing), trim_scale(r.shrinkage_found),
+    trim_scale(r.shrinkage_other), trim_scale(r.shrinkage), trim_scale(r.profit_after_shrinkage))
+  from public.admin_profit_report_items(s, e) r where r.item_name = nm $$;
 -- Item row as text: 'quantity|revenue|cogs|profit|margin|oversold'.
 create function pg_temp.it(s date, e date, nm text) returns text language sql as $$
   select concat_ws('|', trim_scale(r.quantity_sold), trim_scale(r.revenue), trim_scale(r.cogs),
@@ -128,6 +138,13 @@ select pg_temp.sale(3, 2, 5, 200, 'mobile_money', '2026-11-05 10:00:00+00');
 select pg_temp.refund(1, 1, 4, 'cash', '2026-11-10 10:00:00+00');
 select pg_temp.refund(2, 3, 4, 'mobile_money', '2026-11-12 10:00:00+00');
 update public.items set active = false where id = pg_temp.id('10000000', 2);
+-- Adjustments (#60): A1 damaged -2 on B1 (cost 100) on 11 Nov, A2 missing -1 on B2 (cost 120)
+-- on 11 Nov, A3 found +1 on B1 on 12 Nov, A4 other -1 on B2 on 18 Nov.
+insert into public.stock_adjustments (id, batch_id, quantity_change, category, reason, adjusted_by, created_at) values
+  (pg_temp.id('ad000000', 1), pg_temp.id('30000000', 1), -2, 'damaged', 'a1', pg_temp.uid('a1'), '2026-11-11 09:00:00+00'),
+  (pg_temp.id('ad000000', 2), pg_temp.id('30000000', 2), -1, 'missing', 'a2', pg_temp.uid('a1'), '2026-11-11 15:00:00+00'),
+  (pg_temp.id('ad000000', 3), pg_temp.id('30000000', 1), 1, 'found', 'a3', pg_temp.uid('a1'), '2026-11-12 09:00:00+00'),
+  (pg_temp.id('ad000000', 4), pg_temp.id('30000000', 2), -1, 'other', 'a4', pg_temp.uid('a1'), '2026-11-18 09:00:00+00');
 
 select pg_temp.who('a1');
 
@@ -135,10 +152,10 @@ select pg_temp.who('a1');
 select has_function('public', 'admin_profit_report', array['text', 'date', 'date'], 'admin_profit_report exists');
 select has_function('public', 'admin_profit_report_items', array['date', 'date'], 'admin_profit_report_items exists');
 select is(pg_get_function_result('public.admin_profit_report(text,date,date)'::regprocedure),
-  'TABLE(period_start date, period_end date, gross_sales numeric, refunds numeric, revenue numeric, revenue_cash numeric, revenue_card numeric, revenue_mobile_money numeric, cogs numeric, gross_profit numeric, margin_percent numeric, oversold_units numeric)',
+  'TABLE(period_start date, period_end date, gross_sales numeric, refunds numeric, revenue numeric, revenue_cash numeric, revenue_card numeric, revenue_mobile_money numeric, cogs numeric, gross_profit numeric, margin_percent numeric, oversold_units numeric, shrinkage_damaged numeric, shrinkage_missing numeric, shrinkage_found numeric, shrinkage_other numeric, shrinkage numeric, profit_after_shrinkage numeric)',
   'admin_profit_report returns the specified columns in order');
 select is(pg_get_function_result('public.admin_profit_report_items(date,date)'::regprocedure),
-  'TABLE(item_id uuid, item_name text, item_unit text, item_active boolean, quantity_sold numeric, revenue numeric, cogs numeric, gross_profit numeric, margin_percent numeric, oversold_units numeric)',
+  'TABLE(item_id uuid, item_name text, item_unit text, item_active boolean, quantity_sold numeric, revenue numeric, cogs numeric, gross_profit numeric, margin_percent numeric, oversold_units numeric, shrinkage_damaged numeric, shrinkage_missing numeric, shrinkage_found numeric, shrinkage_other numeric, shrinkage numeric, profit_after_shrinkage numeric)',
   'admin_profit_report_items returns the specified columns in order');
 select function_lang_is('public', 'admin_profit_report', array['text', 'date', 'date'], 'plpgsql', 'admin_profit_report is plpgsql');
 select function_lang_is('public', 'admin_profit_report_items', array['date', 'date'], 'plpgsql', 'admin_profit_report_items is plpgsql');
@@ -150,6 +167,7 @@ select is((select proconfig from pg_proc where oid = 'public.admin_profit_report
   array['search_path=""'], 'admin_profit_report has an empty search_path');
 select is((select proconfig from pg_proc where oid = 'public.admin_profit_report_items(date,date)'::regprocedure),
   array['search_path=""'], 'admin_profit_report_items has an empty search_path');
+select has_index('public', 'stock_adjustments', 'stock_adjustments_created_at_idx', 'created_at', 'stock_adjustments has an index on created_at');
 select has_index('public', 'refunds', 'refunds_device_time_idx', 'device_time', 'refunds has an index on device_time');
 
 -- Worked example: month and range
@@ -164,6 +182,41 @@ select is((select r.period_end from public.admin_profit_report('range', '2026-11
   'range: period_end is end_date');
 select is((select gross_sales from public.admin_profit_report('month', '2026-11-01', '2026-11-30')), 3340::numeric, 'gross_sales is an exact integer');
 select is((select cogs from public.admin_profit_report('month', '2026-11-01', '2026-11-30')), 1250::numeric, 'cogs is an exact integer');
+
+-- Shrinkage (#60), worked example: month and range
+select is(pg_temp.sh('month', '2026-11-01', '2026-11-30', '2026-11-01'), '200|120|-100|120|340|350',
+  'month: damaged 200, missing 120, found -100, other 120, shrinkage 340, profit after shrinkage 350');
+select is(pg_temp.sh('range', '2026-11-01', '2026-11-30', '2026-11-01'), '200|120|-100|120|340|350', 'range gives the same shrinkage as the month');
+select is((select r.gross_profit from public.admin_profit_report('month', '2026-11-01', '2026-11-30') r), 690::numeric, 'gross profit stays 690 with adjustments');
+select is((select r.shrinkage_damaged >= 0 and r.shrinkage_missing >= 0 and r.shrinkage_found <= 0
+  from public.admin_profit_report('month', '2026-11-01', '2026-11-30') r), true, 'damaged and missing are never negative, found never positive');
+select is((select r.shrinkage_other from public.admin_profit_report('day', '2026-11-18', '2026-11-18') r), 120::numeric, 'shrinkage columns are exact integers');
+select is(pg_temp.sh('week', '2026-11-01', '2026-11-30', '2026-11-09'), '200|120|-100|0|220|-1090', 'week of 9 Nov: shrinkage 220, profit after shrinkage -1090');
+select is(pg_temp.sh('week', '2026-11-01', '2026-11-30', '2026-11-16'), '0|0|0|120|120|-120',
+  'week of 16 Nov has only an adjustment: shrinkage 120, profit after shrinkage -120');
+select is(pg_temp.p('week', '2026-11-01', '2026-11-30', '2026-11-16'), '0|0|0|0|0|0|0|0|0|0', 'an adjustment-only week has zero revenue, margin and every sales figure');
+select is(pg_temp.sh('day', '2026-11-01', '2026-11-30', '2026-11-11'), '200|120|0|0|320|-320', 'day 11 Nov: shrinkage 320');
+select is(pg_temp.sh('day', '2026-11-01', '2026-11-30', '2026-11-12'), '0|0|-100|0|-100|-610', 'day 12 Nov: shrinkage is negative when more was found than lost');
+select is(pg_temp.sh('day', '2026-11-01', '2026-11-30', '2026-11-18'), '0|0|0|120|120|-120', 'day 18 Nov: an adjustment-only day');
+select is(pg_temp.sh('day', '2026-11-01', '2026-11-30', '2026-11-03'), '0|0|0|0|0|560', 'a day with no adjustment has zeros and profit after shrinkage = gross profit');
+select is((select r.profit_after_shrinkage > r.gross_profit from public.admin_profit_report('day', '2026-11-12', '2026-11-12') r), true,
+  'profit after shrinkage can be greater than gross profit');
+select is(pg_temp.sh('range', '2026-06-01', '2026-06-30', '2026-06-01'), '0|0|0|0|0|0', 'a range with no adjustment gives zero in all six columns');
+select is((select count(*) from public.admin_profit_report('day', '2026-11-01', '2026-11-30') r
+  where r.shrinkage_damaged + r.shrinkage_missing + r.shrinkage_found + r.shrinkage_other <> r.shrinkage
+  or r.gross_profit - r.shrinkage <> r.profit_after_shrinkage), 0::bigint, 'shrinkage adds up and profit_after_shrinkage = gross_profit - shrinkage on every day');
+select is((select sum(r.shrinkage) from public.admin_profit_report('day', '2026-11-01', '2026-11-30') r), 340::numeric, 'day rows add up to the month shrinkage');
+select is((select sum(r.shrinkage) from public.admin_profit_report('week', '2026-11-01', '2026-11-30') r), 340::numeric, 'week rows add up to the month shrinkage');
+select is(pg_temp.sh('range', '2026-11-11', '2026-11-11', '2026-11-11'), '200|120|0|0|320|-320', 'a one-day range sees only that days adjustments');
+select is(pg_temp.sh('range', '2026-11-12', '2026-11-30', '2026-11-12'), '0|0|-100|120|20|-730', 'a range starting 12 Nov skips the 11 Nov adjustments');
+
+-- Shrinkage items
+select is(pg_temp.shi('2026-11-01', '2026-11-30', 'Rice'), '200|120|-100|120|340|240', 'items: Rice shrinkage 340, profit after shrinkage 240');
+select is(pg_temp.shi('2026-11-01', '2026-11-30', 'Sugar'), '0|0|0|0|0|110', 'items: Sugar has no adjustment, profit after shrinkage 110');
+select is((select (sum(r.shrinkage_damaged), sum(r.shrinkage_missing), sum(r.shrinkage_found), sum(r.shrinkage_other), sum(r.shrinkage), sum(r.profit_after_shrinkage))::text
+  from public.admin_profit_report_items('2026-11-01', '2026-11-30') r),
+  (select (r.shrinkage_damaged, r.shrinkage_missing, r.shrinkage_found, r.shrinkage_other, r.shrinkage, r.profit_after_shrinkage)::text
+  from public.admin_profit_report('range', '2026-11-01', '2026-11-30') r), 'item shrinkage columns add up to the range row');
 
 -- Worked example: weeks
 select is((select count(*) from public.admin_profit_report('week', '2026-11-01', '2026-11-30')), 6::bigint, 'week over November returns 6 rows');
@@ -237,6 +290,11 @@ update public.inventory_batches set cost_price = 999 where id = pg_temp.id('3000
 select pg_temp.who('a1');
 select is(pg_temp.p('range', '2026-11-01', '2026-11-30', '2026-11-01'), '3340|1400|1940|1200|540|200|1250|690|35.6|0', 'changing a batch cost afterwards changes nothing');
 select is(pg_temp.it('2026-11-01', '2026-11-30', 'Rice'), '11|1740|1160|580|33.3|0', 'items: changing a batch cost afterwards changes nothing');
+select is(pg_temp.sh('range', '2026-11-01', '2026-11-30', '2026-11-01'), '200|999|-100|999|2098|-1408',
+  'shrinkage uses the batch cost_price as it is now (B2 at 999)');
+select pg_temp.who('');
+update public.inventory_batches set cost_price = 120 where id = pg_temp.id('30000000', 2);
+select pg_temp.who('a1');
 
 -- Refund dates: a refund after the range is not counted; a refund of an earlier sale counts
 -- where it is made
@@ -253,6 +311,32 @@ select pg_temp.who('a1');
 select is(pg_temp.p('range', '2026-10-01', '2026-10-31', '2026-10-01'), '200|0|200|200|0|0|80|120|60|0', 'a refund of an October sale made in November is not in October');
 select is(pg_temp.p('day', '2026-11-10', '2026-11-10', '2026-11-10'), '0|700|-700|-700|0|0|-480|-220|0|0', 'a refund of an October sale dated 10 Nov appears on 10 Nov');
 select is(pg_temp.it('2026-11-01', '2026-11-30', 'Oct item'), '-1|-100|-40|-60|0|0', 'items: the refund of an October sale shows as negative net');
+
+-- Shrinkage dates: boundaries, time zone, items with only adjustments, inactive items
+select pg_temp.who('');
+select pg_temp.item(80, 'Shrink edge', 10, 20);
+insert into public.stock_adjustments (id, batch_id, quantity_change, category, reason, adjusted_by, created_at) values
+  (pg_temp.id('ad000000', 20), pg_temp.id('30000000', 80), -1, 'missing', 'last second', pg_temp.uid('a1'), '2032-01-31 23:59:59+00'),
+  (pg_temp.id('ad000000', 21), pg_temp.id('30000000', 80), -2, 'missing', 'first second', pg_temp.uid('a1'), '2032-02-01 00:00:00+00'),
+  (pg_temp.id('ad000000', 22), pg_temp.id('30000000', 80), -1, 'missing', 'new york evening', pg_temp.uid('a1'), '2032-01-31 23:30:00-05');
+select pg_temp.item(81, 'Shrink only', 7, 5);
+update public.items set active = false where id = pg_temp.id('10000000', 81);
+insert into public.stock_adjustments (id, batch_id, quantity_change, category, reason, adjusted_by, created_at) values
+  (pg_temp.id('ad000000', 23), pg_temp.id('30000000', 81), -3, 'damaged', 'inactive item', pg_temp.uid('a1'), '2032-03-05 10:00:00+00');
+select pg_temp.who('a1');
+set time zone 'America/New_York';
+select is(pg_temp.sh('range', '2032-01-01', '2032-01-31', '2032-01-01'), '0|10|0|0|10|-10', 'an adjustment at 23:59:59+00 on 31 Jan counts in January (New York session)');
+select is(pg_temp.sh('range', '2032-02-01', '2032-02-29', '2032-02-01'), '0|30|0|0|30|-30',
+  'adjustments at 00:00:00+00 on 1 Feb and 23:30-05 on 31 Jan (04:30 UTC on 1 Feb) count in February (New York session)');
+reset time zone;
+select is(pg_temp.sh('month', '2032-01-01', '2032-02-29', '2032-01-01'), '0|10|0|0|10|-10', 'month buckets: January');
+select is(pg_temp.sh('month', '2032-01-01', '2032-02-29', '2032-02-01'), '0|30|0|0|30|-30', 'month buckets: February');
+select is(pg_temp.sh('day', '2032-01-31', '2032-02-01', '2032-02-01'), '0|30|0|0|30|-30', 'day buckets: 1 Feb');
+select is(pg_temp.shi('2032-01-01', '2032-01-31', 'Shrink edge'), '0|10|0|0|10|-10', 'items: the edge item in January');
+select is(pg_temp.it('2032-03-01', '2032-03-31', 'Shrink only'), '0|0|0|0|0|0', 'an item with only an adjustment is listed with zero sales figures');
+select is(pg_temp.shi('2032-03-01', '2032-03-31', 'Shrink only'), '21|0|0|0|21|-21', 'its shrinkage shows');
+select is((select r.item_active from public.admin_profit_report_items('2032-03-01', '2032-03-31') r where r.item_name = 'Shrink only'), false, 'an inactive item with an adjustment is listed');
+select is((select count(*) from public.admin_profit_report_items('2032-04-01', '2032-04-30')), 0::bigint, 'no adjustment and no sale gives no item');
 
 -- Empty ranges
 select is((select count(*) from public.admin_profit_report('month', '2026-06-01', '2026-06-30')), 1::bigint, 'month over an empty range returns one row');
