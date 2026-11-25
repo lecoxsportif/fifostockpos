@@ -174,6 +174,13 @@ export function reportRow(over: RawRow = {}): RawRow {
     gross_profit: 690,
     margin_percent: 35.6,
     oversold_units: 0,
+    // The #60 worked example for the month: 200 + 120 - 100 + 120 = 340 shrinkage.
+    shrinkage_damaged: 200,
+    shrinkage_missing: 120,
+    shrinkage_found: -100,
+    shrinkage_other: 120,
+    shrinkage: 340,
+    profit_after_shrinkage: 350,
     ...over,
   };
 }

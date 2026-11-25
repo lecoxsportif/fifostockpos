@@ -56,6 +56,12 @@ const bucket = (
     period_end: date,
     revenue,
     gross_profit: profit,
+    shrinkage_damaged: 0,
+    shrinkage_missing: 0,
+    shrinkage_found: 0,
+    shrinkage_other: 0,
+    shrinkage: 0,
+    profit_after_shrinkage: profit,
     ...o,
   });
 const RICE: RawRow = {
@@ -69,6 +75,12 @@ const RICE: RawRow = {
   gross_profit: 580,
   margin_percent: 33.3,
   oversold_units: 0,
+  shrinkage_damaged: 200,
+  shrinkage_missing: 120,
+  shrinkage_found: -100,
+  shrinkage_other: 120,
+  shrinkage: 340,
+  profit_after_shrinkage: 240,
 };
 const SUGAR: RawRow = {
   item_id: "00000000-0000-4000-8000-000000000002",
@@ -81,6 +93,12 @@ const SUGAR: RawRow = {
   gross_profit: 110,
   margin_percent: 55,
   oversold_units: 0,
+  shrinkage_damaged: 0,
+  shrinkage_missing: 0,
+  shrinkage_found: 0,
+  shrinkage_other: 0,
+  shrinkage: 0,
+  profit_after_shrinkage: 110,
 };
 
 function serve(over: Partial<Backend["report"]> = {}) {
@@ -291,6 +309,12 @@ describe("totals", () => {
       COGS: "GHS 12.50",
       "Gross profit": "GHS 6.90",
       Margin: "35.6%",
+      Shrinkage: "GHS 3.40",
+      "Profit after shrinkage": "GHS 3.50",
+      Damaged: "GHS 2.00",
+      Missing: "GHS 1.20",
+      Found: "-GHS 1.00",
+      Other: "GHS 1.20",
       Cash: "GHS 12.00",
       Card: "GHS 5.40",
       "Mobile Money": "GHS 2.00",
@@ -369,6 +393,12 @@ describe("totals", () => {
         revenue_cash: 0,
         revenue_card: 0,
         revenue_mobile_money: 0,
+        shrinkage_damaged: 0,
+        shrinkage_missing: 0,
+        shrinkage_found: 0,
+        shrinkage_other: 0,
+        shrinkage: 0,
+        profit_after_shrinkage: 0,
       }),
       chart: [],
       items: [],
@@ -472,15 +502,25 @@ describe("the chart", () => {
       within(rows[0] as HTMLElement)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["Period", "Revenue", "Gross profit"]);
+    ).toEqual([
+      "Period",
+      "Revenue",
+      "Gross profit",
+      "Shrinkage",
+      "Profit after shrinkage",
+    ]);
     expect(cellsOf(rows[1] as HTMLElement)).toEqual([
       "2026-11-03",
       "GHS 18.00",
+      "GHS 5.60",
+      "GHS 0.00",
       "GHS 5.60",
     ]);
     // A zero bucket shows GHS 0.00 and no bar
     expect(cellsOf(rows[2] as HTMLElement)).toEqual([
       "2026-11-04",
+      "GHS 0.00",
+      "GHS 0.00",
       "GHS 0.00",
       "GHS 0.00",
     ]);
@@ -522,7 +562,8 @@ describe("the chart", () => {
     expect(widths).toEqual([["100%"], ["31%"], [], ["50%"]]);
     const negative = container.querySelector(".bar-negative");
     expect(negative).not.toBeNull();
-    expect(screen.getByText("-GHS 9.00")).toBeInTheDocument();
+    // Gross profit and profit after shrinkage both show it
+    expect(screen.getAllByText("-GHS 9.00")).toHaveLength(2);
   });
 
   it("all zero values give no bar and no NaN", async () => {
@@ -571,7 +612,16 @@ describe("the item table", () => {
       within(region)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["Item", "Unit", "Sold", "Revenue", "Gross profit", "Margin"]);
+    ).toEqual([
+      "Item",
+      "Unit",
+      "Sold",
+      "Revenue",
+      "Gross profit",
+      "Margin",
+      "Shrinkage",
+      "Profit after shrinkage",
+    ]);
     expect(cellsOf(itemRows()[0] as HTMLElement)).toEqual([
       "Rice",
       "50kg bag",
@@ -579,6 +629,8 @@ describe("the item table", () => {
       "GHS 17.40",
       "GHS 5.80",
       "33.3%",
+      "GHS 3.40",
+      "GHS 2.40",
     ]);
     // An inactive item says so in words
     expect(
@@ -601,6 +653,7 @@ describe("the item table", () => {
           cogs: 0,
           gross_profit: 0,
           margin_percent: 0,
+          profit_after_shrinkage: 0,
         },
       ],
     });
@@ -613,6 +666,8 @@ describe("the item table", () => {
       "GHS 0.00",
       "GHS 0.00",
       "0.0%",
+      "GHS 0.00",
+      "GHS 0.00",
     ]);
   });
 
@@ -830,6 +885,21 @@ describe("loading and failing", () => {
   });
 });
 
+const SHRINKAGE_HEADER = [
+  "shrinkage_damaged_pesewas",
+  "shrinkage_damaged_ghs",
+  "shrinkage_missing_pesewas",
+  "shrinkage_missing_ghs",
+  "shrinkage_found_pesewas",
+  "shrinkage_found_ghs",
+  "shrinkage_other_pesewas",
+  "shrinkage_other_ghs",
+  "shrinkage_pesewas",
+  "shrinkage_ghs",
+  "profit_after_shrinkage_pesewas",
+  "profit_after_shrinkage_ghs",
+];
+
 describe("CSV", () => {
   it("downloads the totals as one row with the typed dates", async () => {
     serve({ totals: reportRow({ oversold_units: 2 }) });
@@ -858,6 +928,18 @@ describe("CSV", () => {
         "mobile_money_pesewas",
         "mobile_money_ghs",
         "oversold_units",
+        "shrinkage_damaged_pesewas",
+        "shrinkage_damaged_ghs",
+        "shrinkage_missing_pesewas",
+        "shrinkage_missing_ghs",
+        "shrinkage_found_pesewas",
+        "shrinkage_found_ghs",
+        "shrinkage_other_pesewas",
+        "shrinkage_other_ghs",
+        "shrinkage_pesewas",
+        "shrinkage_ghs",
+        "profit_after_shrinkage_pesewas",
+        "profit_after_shrinkage_ghs",
       ],
       [
         "2026-11-01",
@@ -878,6 +960,18 @@ describe("CSV", () => {
         "200",
         "2.00",
         "2",
+        "200",
+        "2.00",
+        "120",
+        "1.20",
+        "-100",
+        "-1.00",
+        "120",
+        "1.20",
+        "340",
+        "3.40",
+        "350",
+        "3.50",
       ],
     ]);
     expect(backend.fake.calls.length).toBe(before);
@@ -930,6 +1024,12 @@ describe("CSV", () => {
         revenue_cash: 0,
         revenue_card: 0,
         revenue_mobile_money: 0,
+        shrinkage_damaged: 0,
+        shrinkage_missing: 0,
+        shrinkage_found: 0,
+        shrinkage_other: 0,
+        shrinkage: 0,
+        profit_after_shrinkage: 0,
       }),
       chart: [],
       items: [],
@@ -955,6 +1055,7 @@ describe("CSV", () => {
       "0",
       "0.00",
       "0",
+      ...Array.from({ length: 6 }).flatMap(() => ["0", "0.00"]),
     ]);
   });
 
@@ -979,15 +1080,51 @@ describe("CSV", () => {
         "gross_profit_ghs",
         "margin_percent",
         "oversold_units",
+        "shrinkage_damaged_pesewas",
+        "shrinkage_damaged_ghs",
+        "shrinkage_missing_pesewas",
+        "shrinkage_missing_ghs",
+        "shrinkage_found_pesewas",
+        "shrinkage_found_ghs",
+        "shrinkage_other_pesewas",
+        "shrinkage_other_ghs",
+        "shrinkage_pesewas",
+        "shrinkage_ghs",
+        "profit_after_shrinkage_pesewas",
+        "profit_after_shrinkage_ghs",
       ],
-      ["2026-11-03", "2026-11-03", "1800", "18.00", "560", "5.60", "35.6", "0"],
-      ["2026-11-04", "2026-11-04", "0", "0.00", "-1400", "-14.00", "0", "0"],
+      [
+        "2026-11-03",
+        "2026-11-03",
+        "1800",
+        "18.00",
+        "560",
+        "5.60",
+        "35.6",
+        "0",
+        ...Array.from({ length: 5 }).flatMap(() => ["0", "0.00"]),
+        "560",
+        "5.60",
+      ],
+      [
+        "2026-11-04",
+        "2026-11-04",
+        "0",
+        "0.00",
+        "-1400",
+        "-14.00",
+        "0",
+        "0",
+        ...Array.from({ length: 5 }).flatMap(() => ["0", "0.00"]),
+        "-1400",
+        "-14.00",
+      ],
     ]);
     serve({ chart: [] });
     await click("Refresh");
     await click("Download periods CSV");
     expect((await lastFile()).text).toBe(
-      "period_start,period_end,revenue_pesewas,revenue_ghs,gross_profit_pesewas,gross_profit_ghs,margin_percent,oversold_units\r\n",
+      "period_start,period_end,revenue_pesewas,revenue_ghs,gross_profit_pesewas,gross_profit_ghs,margin_percent,oversold_units,shrinkage_damaged_pesewas,shrinkage_damaged_ghs,shrinkage_missing_pesewas,shrinkage_missing_ghs,shrinkage_found_pesewas,shrinkage_found_ghs,shrinkage_other_pesewas,shrinkage_other_ghs,shrinkage_pesewas,shrinkage_ghs,profit_after_shrinkage_pesewas,profit_after_shrinkage_ghs\r\n",
     );
   });
 
@@ -1026,6 +1163,7 @@ describe("CSV", () => {
       "gross_profit_ghs",
       "margin_percent",
       "oversold_units",
+      ...SHRINKAGE_HEADER,
     ]);
     expect(rows.slice(1)).toEqual([
       [
@@ -1041,6 +1179,18 @@ describe("CSV", () => {
         "5.80",
         "33.3",
         "0",
+        "200",
+        "2.00",
+        "120",
+        "1.20",
+        "-100",
+        "-1.00",
+        "120",
+        "1.20",
+        "340",
+        "3.40",
+        "240",
+        "2.40",
       ],
       [
         "'=SUM(A1)",
@@ -1055,6 +1205,9 @@ describe("CSV", () => {
         "1.10",
         "55",
         "0",
+        ...Array.from({ length: 5 }).flatMap(() => ["0", "0.00"]),
+        "110",
+        "1.10",
       ],
       [
         'Tomaté, "red"',
@@ -1069,8 +1222,160 @@ describe("CSV", () => {
         "-0.05",
         "-1",
         "0",
+        "200",
+        "2.00",
+        "120",
+        "1.20",
+        "-100",
+        "-1.00",
+        "120",
+        "1.20",
+        "340",
+        "3.40",
+        "240",
+        "2.40",
       ],
     ]);
+  });
+});
+
+describe("shrinkage (#60)", () => {
+  const section = () =>
+    within(screen.getByRole("region", { name: "Items sold" }));
+
+  it("shows zero in every new line when there are no adjustments", async () => {
+    serve({
+      totals: reportRow({
+        shrinkage_damaged: 0,
+        shrinkage_missing: 0,
+        shrinkage_found: 0,
+        shrinkage_other: 0,
+        shrinkage: 0,
+        profit_after_shrinkage: 690,
+      }),
+    });
+    await open();
+    const t = totals();
+    for (const label of ["Shrinkage", "Damaged", "Missing", "Found", "Other"])
+      expect(t[label]).toBe("GHS 0.00");
+    expect(t["Profit after shrinkage"]).toBe("GHS 6.90");
+    expect(t["Gross profit"]).toBe("GHS 6.90");
+    expect(t["Margin"]).toBe("35.6%");
+  });
+
+  it("shows a negative shrinkage as a negative amount", async () => {
+    serve({
+      totals: reportRow({
+        shrinkage_damaged: 0,
+        shrinkage_missing: 0,
+        shrinkage_found: -300,
+        shrinkage_other: 0,
+        shrinkage: -300,
+        profit_after_shrinkage: 990,
+      }),
+    });
+    await open();
+    expect(totals()["Shrinkage"]).toBe("-GHS 3.00");
+    expect(totals()["Found"]).toBe("-GHS 3.00");
+    expect(totals()["Profit after shrinkage"]).toBe("GHS 9.90");
+  });
+
+  it("shows an adjustment-only period as not empty, with its items", async () => {
+    serve({
+      totals: reportRow({
+        refunds: 0,
+        revenue: 0,
+        revenue_cash: 0,
+        revenue_card: 0,
+        revenue_mobile_money: 0,
+        cogs: 0,
+        gross_profit: 0,
+        margin_percent: 0,
+        shrinkage_damaged: 0,
+        shrinkage_missing: 0,
+        shrinkage_found: 0,
+        shrinkage_other: 120,
+        shrinkage: 120,
+        profit_after_shrinkage: -120,
+      }),
+      chart: [
+        bucket("2026-11-18", 0, 0, {
+          shrinkage_other: 120,
+          shrinkage: 120,
+          profit_after_shrinkage: -120,
+        }),
+      ],
+      items: [
+        {
+          ...RICE,
+          quantity_sold: 0,
+          revenue: 0,
+          cogs: 0,
+          gross_profit: 0,
+          margin_percent: 0,
+          shrinkage_damaged: 0,
+          shrinkage_missing: 0,
+          shrinkage_found: 0,
+          shrinkage_other: 120,
+          shrinkage: 120,
+          profit_after_shrinkage: -120,
+        },
+      ],
+    });
+    await open();
+    expect(anyText("no sales in this period")).toBe(0);
+    expect(totals()["Profit after shrinkage"]).toBe("-GHS 1.20");
+    expect(cellsOf(section().getAllByRole("row")[1] as HTMLElement)).toEqual([
+      "Rice",
+      "50kg bag",
+      "0",
+      "GHS 0.00",
+      "GHS 0.00",
+      "0.0%",
+      "GHS 1.20",
+      "-GHS 1.20",
+    ]);
+  });
+
+  it("keeps sorting on gross profit and margin", async () => {
+    serve({
+      items: [
+        { ...SUGAR, gross_profit: 400, profit_after_shrinkage: 400 },
+        RICE,
+      ],
+    });
+    await open();
+    await choose("Sort by profit");
+    const names = section()
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => cellsOf(r)[0]);
+    expect(names).toEqual(["Rice", "SugarInactive"]);
+  });
+
+  it.each([
+    ["totals", "shrinkage"],
+    ["totals", "profit_after_shrinkage"],
+    ["chart", "shrinkage_other"],
+    ["items", "shrinkage_found"],
+  ])("an answer lacking %s %s is an error", async (which, key) => {
+    const drop = (r: RawRow) => {
+      const rest = { ...r };
+      delete rest[key];
+      return rest;
+    };
+    if (which === "totals") serve({ totals: drop(reportRow()) });
+    else if (which === "chart")
+      serve({ chart: [drop(bucket("2026-11-03", 1, 1))] });
+    else serve({ items: [drop(RICE)] });
+    await open();
+    expect(screen.getByText("Could not load the report")).toBeInTheDocument();
+  });
+
+  it("a non-integer shrinkage is an error", async () => {
+    serve({ totals: reportRow({ shrinkage: 1.5 }) });
+    await open();
+    expect(screen.getByText("Could not load the report")).toBeInTheDocument();
   });
 });
 

@@ -104,6 +104,12 @@ export interface ReportRow {
   cash: number;
   card: number;
   mobileMoney: number;
+  shrinkageDamaged: number;
+  shrinkageMissing: number;
+  shrinkageFound: number;
+  shrinkageOther: number;
+  shrinkage: number;
+  profitAfterShrinkage: number;
 }
 
 export interface ItemRow {
@@ -116,6 +122,12 @@ export interface ItemRow {
   grossProfit: number;
   marginPercent: number;
   oversoldUnits: number;
+  shrinkageDamaged: number;
+  shrinkageMissing: number;
+  shrinkageFound: number;
+  shrinkageOther: number;
+  shrinkage: number;
+  profitAfterShrinkage: number;
 }
 
 export interface Report {
@@ -167,6 +179,18 @@ function dayText(r: Raw, key: string): string {
   return v;
 }
 
+/** The six shrinkage columns (#60): whole pesewas, so a missing or fractional one fails. */
+function shrinkage(r: Raw) {
+  return {
+    shrinkageDamaged: pesewas(r, "shrinkage_damaged"),
+    shrinkageMissing: pesewas(r, "shrinkage_missing"),
+    shrinkageFound: pesewas(r, "shrinkage_found"),
+    shrinkageOther: pesewas(r, "shrinkage_other"),
+    shrinkage: pesewas(r, "shrinkage"),
+    profitAfterShrinkage: pesewas(r, "profit_after_shrinkage"),
+  };
+}
+
 function reportRow(r: Raw): ReportRow {
   return {
     periodStart: dayText(r, "period_start"),
@@ -180,6 +204,7 @@ function reportRow(r: Raw): ReportRow {
     cash: pesewas(r, "revenue_cash"),
     card: pesewas(r, "revenue_card"),
     mobileMoney: pesewas(r, "revenue_mobile_money"),
+    ...shrinkage(r),
   };
 }
 
@@ -208,6 +233,7 @@ export function parseItems(body: string): ItemRow[] {
       grossProfit: pesewas(r, "gross_profit"),
       marginPercent: finite(r, "margin_percent"),
       oversoldUnits: finite(r, "oversold_units"),
+      ...shrinkage(r),
     };
   });
 }

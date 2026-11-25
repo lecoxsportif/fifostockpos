@@ -136,6 +136,12 @@ const ITEM = {
   gross_profit: 580,
   margin_percent: 33.3,
   oversold_units: 0,
+  shrinkage_damaged: 200,
+  shrinkage_missing: 120,
+  shrinkage_found: -100,
+  shrinkage_other: 120,
+  shrinkage: 340,
+  profit_after_shrinkage: 240,
 };
 
 describe("GET /api/admin/reports", () => {

@@ -40,14 +40,30 @@ const range = (o: Row = {}): Row => ({
   gross_profit: 690,
   margin_percent: 35.6,
   oversold_units: 0,
+  // The #60 worked example for the month: 200 + 120 - 100 + 120 = 340 shrinkage.
+  shrinkage_damaged: 200,
+  shrinkage_missing: 120,
+  shrinkage_found: -100,
+  shrinkage_other: 120,
+  shrinkage: 340,
+  profit_after_shrinkage: 350,
   ...o,
 });
+const NO_SHRINKAGE = {
+  shrinkage_damaged: 0,
+  shrinkage_missing: 0,
+  shrinkage_found: 0,
+  shrinkage_other: 0,
+  shrinkage: 0,
+};
 const bucket = (date: string, revenue: number, profit: number, o: Row = {}) =>
   range({
     period_start: date,
     period_end: date,
     revenue,
     gross_profit: profit,
+    ...NO_SHRINKAGE,
+    profit_after_shrinkage: profit,
     ...o,
   });
 const RICE: Row = {
@@ -61,6 +77,12 @@ const RICE: Row = {
   gross_profit: 580,
   margin_percent: 33.3,
   oversold_units: 0,
+  shrinkage_damaged: 200,
+  shrinkage_missing: 120,
+  shrinkage_found: -100,
+  shrinkage_other: 120,
+  shrinkage: 340,
+  profit_after_shrinkage: 240,
 };
 const SUGAR: Row = {
   item_id: "00000000-0000-4000-8000-000000000002",
@@ -73,6 +95,8 @@ const SUGAR: Row = {
   gross_profit: 110,
   margin_percent: 55,
   oversold_units: 0,
+  ...NO_SHRINKAGE,
+  profit_after_shrinkage: 110,
 };
 
 interface Server {
@@ -470,6 +494,18 @@ describe("totals", () => {
       "GHS 6.90",
       "Margin",
       "35.6%",
+      "Shrinkage",
+      "GHS 3.40",
+      "Profit after shrinkage",
+      "GHS 3.50",
+      "Damaged",
+      "GHS 2.00",
+      "Missing",
+      "GHS 1.20",
+      "Found",
+      "-GHS 1.00",
+      "Other",
+      "GHS 1.20",
       "Cash",
       "GHS 12.00",
       "Card",
@@ -554,6 +590,10 @@ describe("no cost arithmetic", () => {
       "GHS 10.00",
       "Gross profit",
       "GHS 1.23",
+      "Shrinkage",
+      "GHS 0.00",
+      "Profit after shrinkage",
+      "GHS 1.23",
     ]);
     const card = screen.getByTestId(`item-${RICE["item_id"]}`);
     expect(textsOf(card)).toContain("GHS 1.23");
@@ -604,6 +644,10 @@ describe("chart", () => {
       "Revenue",
       "GHS 18.00",
       "Gross profit",
+      "GHS 5.60",
+      "Shrinkage",
+      "GHS 0.00",
+      "Profit after shrinkage",
       "GHS 5.60",
     ]);
     expect(rows[0]!.props.accessibilityLabel).toBe(
@@ -691,6 +735,10 @@ describe("items", () => {
       "GHS 5.80",
       "Margin",
       "33.3%",
+      "Shrinkage",
+      "GHS 3.40",
+      "Profit after shrinkage",
+      "GHS 2.40",
     ]);
     const sugar = screen.getByTestId(`item-${SUGAR["item_id"]}`);
     expect(within(sugar).getByText("Inactive")).toBeTruthy();
@@ -807,6 +855,175 @@ describe("oversold notice and empty period", () => {
     expect(within(totals()).getByText("-GHS 5.00")).toBeTruthy();
     expect(within(totals()).getByText("-GHS 2.00")).toBeTruthy();
     expect(screen.getByTestId("report-chart")).toBeTruthy();
+  });
+});
+
+// ---- shrinkage (#60) -------------------------------------------------------------
+
+describe("shrinkage", () => {
+  it("shows Shrinkage, Profit after shrinkage and the four categories below Margin", async () => {
+    await mount();
+    expect(within(totals()).getByText("Shrinkage")).toBeTruthy();
+    expect(within(totals()).getByText("GHS 3.40")).toBeTruthy();
+    expect(within(totals()).getByText("GHS 3.50")).toBeTruthy();
+    // Gross profit and Margin keep their #18 figures.
+    expect(within(totals()).getByText("GHS 6.90")).toBeTruthy();
+    expect(within(totals()).getByText("35.6%")).toBeTruthy();
+    expect(within(totals()).getByText("-GHS 1.00")).toBeTruthy();
+  });
+
+  it("shows every new line as GHS 0.00 when there are no adjustments", async () => {
+    server.totals = range({
+      ...NO_SHRINKAGE,
+      profit_after_shrinkage: 690,
+    });
+    await mount();
+    for (const label of ["Shrinkage", "Damaged", "Missing", "Found", "Other"]) {
+      const line = within(totals()).getByText(label).parent!;
+      expect(within(line).getByText("GHS 0.00")).toBeTruthy();
+    }
+  });
+
+  it("shows a negative shrinkage and a profit below zero with a minus", async () => {
+    server.totals = range({
+      shrinkage_found: -300,
+      shrinkage_damaged: 0,
+      shrinkage_missing: 0,
+      shrinkage_other: 0,
+      shrinkage: -300,
+      profit_after_shrinkage: 990,
+    });
+    server.chart = [
+      bucket("2026-11-16", 0, 0, {
+        shrinkage_other: 120,
+        shrinkage: 120,
+        profit_after_shrinkage: -120,
+      }),
+    ];
+    await mount();
+    expect(
+      within(within(totals()).getByText("Shrinkage").parent!).getByText(
+        "-GHS 3.00",
+      ),
+    ).toBeTruthy();
+    const row = screen.getByTestId("chart-row");
+    expect(within(row).getByText("-GHS 1.20")).toBeTruthy();
+    expect(within(row).getByText("GHS 1.20")).toBeTruthy();
+  });
+
+  it("shows Shrinkage and Profit after shrinkage on each period row and item card", async () => {
+    server.chart = [
+      bucket("2026-11-11", 0, 0, {
+        shrinkage_damaged: 200,
+        shrinkage_missing: 120,
+        shrinkage: 320,
+        profit_after_shrinkage: -320,
+      }),
+    ];
+    await mount();
+    const row = screen.getByTestId("chart-row");
+    expect(within(row).getByText("GHS 3.20")).toBeTruthy();
+    expect(within(row).getByText("-GHS 3.20")).toBeTruthy();
+    const sugar = screen.getByTestId(`item-${SUGAR["item_id"]}`);
+    expect(within(sugar).getByText("Shrinkage")).toBeTruthy();
+    expect(within(sugar).getByText("Profit after shrinkage")).toBeTruthy();
+    expect(within(sugar).getAllByText("GHS 1.10")).toHaveLength(2);
+  });
+
+  it("sorting keeps using gross profit and margin, not shrinkage", async () => {
+    // Rice has the bigger gross profit (580) but the smaller profit after shrinkage (240 vs 400).
+    server.items = [
+      { ...SUGAR, gross_profit: 400, profit_after_shrinkage: 400 },
+      RICE,
+    ];
+    await mount();
+    await choose("Sort by profit");
+    const ids = screen
+      .getAllByTestId(/^item-/)
+      .map((e) => e.props.testID as string);
+    expect(ids).toEqual([
+      `item-${RICE["item_id"]}`,
+      `item-${SUGAR["item_id"]}`,
+    ]);
+  });
+
+  it("a period with only adjustments is not empty", async () => {
+    server.totals = range({
+      refunds: 0,
+      revenue: 0,
+      revenue_cash: 0,
+      revenue_card: 0,
+      revenue_mobile_money: 0,
+      cogs: 0,
+      gross_profit: 0,
+      margin_percent: 0,
+      shrinkage_damaged: 0,
+      shrinkage_missing: 0,
+      shrinkage_found: 0,
+      shrinkage_other: 120,
+      shrinkage: 120,
+      profit_after_shrinkage: -120,
+    });
+    server.chart = [
+      bucket("2026-11-18", 0, 0, {
+        shrinkage_other: 120,
+        shrinkage: 120,
+        profit_after_shrinkage: -120,
+      }),
+    ];
+    server.items = [
+      {
+        ...RICE,
+        quantity_sold: 0,
+        revenue: 0,
+        cogs: 0,
+        gross_profit: 0,
+        margin_percent: 0,
+        shrinkage_damaged: 0,
+        shrinkage_missing: 0,
+        shrinkage_found: 0,
+        shrinkage_other: 120,
+        shrinkage: 120,
+        profit_after_shrinkage: -120,
+      },
+    ];
+    await mount();
+    expect(screen.queryByText("no sales in this period")).toBeNull();
+    expect(screen.getByTestId(`item-${RICE["item_id"]}`)).toBeTruthy();
+    expect(screen.getByTestId("report-chart")).toBeTruthy();
+  });
+
+  it.each([
+    ["totals", "shrinkage"],
+    ["totals", "profit_after_shrinkage"],
+    ["totals", "shrinkage_found"],
+    ["chart", "shrinkage_damaged"],
+    ["items", "shrinkage_missing"],
+  ])("an answer lacking %s %s is an error", async (which, key) => {
+    const drop = (r: Row) => {
+      const rest = { ...r };
+      delete rest[key];
+      return rest;
+    };
+    if (which === "totals") server.totals = drop(range());
+    else if (which === "chart")
+      server.chart = [drop(bucket("2026-11-03", 1, 1))];
+    else server.items = [drop(RICE)];
+    await mount();
+    expect(screen.getByText("Could not load the report")).toBeTruthy();
+  });
+
+  it.each([
+    ["totals", 1.5],
+    ["chart", "12"],
+    ["items", 0.25],
+  ])("a non-integer shrinkage in %s is an error", async (which, value) => {
+    if (which === "totals") server.totals = range({ shrinkage: value });
+    else if (which === "chart")
+      server.chart = [bucket("2026-11-03", 1, 1, { shrinkage_other: value })];
+    else server.items = [{ ...RICE, shrinkage_found: value }];
+    await mount();
+    expect(screen.getByText("Could not load the report")).toBeTruthy();
   });
 });
 

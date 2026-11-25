@@ -194,6 +194,15 @@ function Totals({ row }: { row: ReportRow }) {
       <Line label="COGS" value={formatGhs(row.cogs)} />
       <Line label="Gross profit" value={formatGhs(row.grossProfit)} />
       <Line label="Margin" value={formatMargin(row.marginPercent)} />
+      <Line label="Shrinkage" value={formatGhs(row.shrinkage)} />
+      <Line
+        label="Profit after shrinkage"
+        value={formatGhs(row.profitAfterShrinkage)}
+      />
+      <Line label="Damaged" value={formatGhs(row.shrinkageDamaged)} />
+      <Line label="Missing" value={formatGhs(row.shrinkageMissing)} />
+      <Line label="Found" value={formatGhs(row.shrinkageFound)} />
+      <Line label="Other" value={formatGhs(row.shrinkageOther)} />
       <Line label="Cash" value={formatGhs(row.cash)} />
       <Line label="Card" value={formatGhs(row.card)} />
       <Line label="Mobile Money" value={formatGhs(row.mobileMoney)} />
@@ -254,6 +263,11 @@ function Chart({ chart, period }: { chart: ReportRow[]; period: Period }) {
             value={r.grossProfit}
             percent={(percents[i] as [number, number])[1]}
           />
+          <Line label="Shrinkage" value={formatGhs(r.shrinkage)} />
+          <Line
+            label="Profit after shrinkage"
+            value={formatGhs(r.profitAfterShrinkage)}
+          />
         </View>
       ))}
       {period === "day" ? null : (
@@ -298,6 +312,11 @@ function Items({
           <Line label="Revenue" value={formatGhs(i.revenue)} />
           <Line label="Gross profit" value={formatGhs(i.grossProfit)} />
           <Line label="Margin" value={formatMargin(i.marginPercent)} />
+          <Line label="Shrinkage" value={formatGhs(i.shrinkage)} />
+          <Line
+            label="Profit after shrinkage"
+            value={formatGhs(i.profitAfterShrinkage)}
+          />
           {i.oversoldUnits > 0 ? (
             <Text>{itemOversold(i.oversoldUnits)}</Text>
           ) : null}

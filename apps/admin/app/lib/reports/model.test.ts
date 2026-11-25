@@ -148,6 +148,12 @@ describe("parsing the answers", () => {
     gross_profit: 690,
     margin_percent: 35.6,
     oversold_units: 0,
+    shrinkage_damaged: 200,
+    shrinkage_missing: 120,
+    shrinkage_found: -100,
+    shrinkage_other: 120,
+    shrinkage: 340,
+    profit_after_shrinkage: 350,
     ...o,
   });
 
@@ -171,10 +177,57 @@ describe("parsing the answers", () => {
             gross_profit: 40,
             margin_percent: 40,
             oversold_units: 0,
+            shrinkage_damaged: 200,
+            shrinkage_missing: 120,
+            shrinkage_found: -100,
+            shrinkage_other: 120,
+            shrinkage: 340,
+            profit_after_shrinkage: -300,
           },
         ]),
       )[0],
-    ).toMatchObject({ cogs: 60, quantitySold: 2.5 });
+    ).toMatchObject({
+      cogs: 60,
+      quantitySold: 2.5,
+      shrinkageFound: -100,
+      shrinkage: 340,
+      profitAfterShrinkage: -300,
+    });
+  });
+
+  const SHRINKAGE_KEYS = [
+    "shrinkage_damaged",
+    "shrinkage_missing",
+    "shrinkage_found",
+    "shrinkage_other",
+    "shrinkage",
+    "profit_after_shrinkage",
+  ];
+
+  it("reads the six shrinkage columns of a totals row", () => {
+    expect(parseTotals(JSON.stringify([row()]))).toMatchObject({
+      shrinkageDamaged: 200,
+      shrinkageMissing: 120,
+      shrinkageFound: -100,
+      shrinkageOther: 120,
+      shrinkage: 340,
+      profitAfterShrinkage: 350,
+    });
+    expect(parseChart(JSON.stringify([row()]))[0]).toMatchObject({
+      shrinkage: 340,
+    });
+  });
+
+  it.each(SHRINKAGE_KEYS)("an answer without %s is unreadable", (key) => {
+    const rest = { ...row() } as Record<string, unknown>;
+    delete rest[key];
+    expect(() => parseTotals(JSON.stringify([rest]))).toThrow();
+    expect(() => parseChart(JSON.stringify([rest]))).toThrow();
+  });
+
+  it.each(SHRINKAGE_KEYS)("a fractional %s is unreadable", (key) => {
+    expect(() => parseTotals(JSON.stringify([row({ [key]: 1.5 })]))).toThrow();
+    expect(() => parseChart(JSON.stringify([row({ [key]: "1" })]))).toThrow();
   });
 
   it.each([

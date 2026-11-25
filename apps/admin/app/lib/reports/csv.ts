@@ -5,6 +5,16 @@ import type { ItemRow, Range, ReportRow } from "./model";
 /** A money column pair: `<name>_pesewas` (the integer the server sent) and `<name>_ghs`. */
 const money = (pesewas: number): Cell[] => [pesewas, raw(ghsPlain(pesewas))];
 
+/** The six shrinkage columns (#60), each as a pesewas and a GHS cell. */
+const shrinkageCells = (r: ReportRow | ItemRow): Cell[] => [
+  ...money(r.shrinkageDamaged),
+  ...money(r.shrinkageMissing),
+  ...money(r.shrinkageFound),
+  ...money(r.shrinkageOther),
+  ...money(r.shrinkage),
+  ...money(r.profitAfterShrinkage),
+];
+
 /** The one `range` row, with the typed dates as period start and end. */
 export const totalsCsv = (range: Range, t: ReportRow) =>
   toCsv(
@@ -27,6 +37,18 @@ export const totalsCsv = (range: Range, t: ReportRow) =>
       "mobile_money_pesewas",
       "mobile_money_ghs",
       "oversold_units",
+      "shrinkage_damaged_pesewas",
+      "shrinkage_damaged_ghs",
+      "shrinkage_missing_pesewas",
+      "shrinkage_missing_ghs",
+      "shrinkage_found_pesewas",
+      "shrinkage_found_ghs",
+      "shrinkage_other_pesewas",
+      "shrinkage_other_ghs",
+      "shrinkage_pesewas",
+      "shrinkage_ghs",
+      "profit_after_shrinkage_pesewas",
+      "profit_after_shrinkage_ghs",
     ],
     [
       [
@@ -41,6 +63,7 @@ export const totalsCsv = (range: Range, t: ReportRow) =>
         ...money(t.card),
         ...money(t.mobileMoney),
         t.oversoldUnits,
+        ...shrinkageCells(t),
       ],
     ],
   );
@@ -56,6 +79,18 @@ export const periodsCsv = (chart: readonly ReportRow[]) =>
       "gross_profit_ghs",
       "margin_percent",
       "oversold_units",
+      "shrinkage_damaged_pesewas",
+      "shrinkage_damaged_ghs",
+      "shrinkage_missing_pesewas",
+      "shrinkage_missing_ghs",
+      "shrinkage_found_pesewas",
+      "shrinkage_found_ghs",
+      "shrinkage_other_pesewas",
+      "shrinkage_other_ghs",
+      "shrinkage_pesewas",
+      "shrinkage_ghs",
+      "profit_after_shrinkage_pesewas",
+      "profit_after_shrinkage_ghs",
     ],
     chart.map((r) => [
       r.periodStart,
@@ -64,6 +99,7 @@ export const periodsCsv = (chart: readonly ReportRow[]) =>
       ...money(r.grossProfit),
       r.marginPercent,
       r.oversoldUnits,
+      ...shrinkageCells(r),
     ]),
   );
 
@@ -83,6 +119,18 @@ export const itemsCsv = (items: readonly ItemRow[]) =>
       "gross_profit_ghs",
       "margin_percent",
       "oversold_units",
+      "shrinkage_damaged_pesewas",
+      "shrinkage_damaged_ghs",
+      "shrinkage_missing_pesewas",
+      "shrinkage_missing_ghs",
+      "shrinkage_found_pesewas",
+      "shrinkage_found_ghs",
+      "shrinkage_other_pesewas",
+      "shrinkage_other_ghs",
+      "shrinkage_pesewas",
+      "shrinkage_ghs",
+      "profit_after_shrinkage_pesewas",
+      "profit_after_shrinkage_ghs",
     ],
     items.map((i) => [
       i.name,
@@ -94,6 +142,7 @@ export const itemsCsv = (items: readonly ItemRow[]) =>
       ...money(i.grossProfit),
       i.marginPercent,
       i.oversoldUnits,
+      ...shrinkageCells(i),
     ]),
   );
 

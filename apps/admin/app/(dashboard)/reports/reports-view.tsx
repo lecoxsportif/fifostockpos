@@ -202,6 +202,12 @@ function Totals({ row }: { row: ReportRow }) {
     ["COGS", formatGhs(row.cogs)],
     ["Gross profit", formatGhs(row.grossProfit)],
     ["Margin", formatMargin(row.marginPercent)],
+    ["Shrinkage", formatGhs(row.shrinkage)],
+    ["Profit after shrinkage", formatGhs(row.profitAfterShrinkage)],
+    ["Damaged", formatGhs(row.shrinkageDamaged)],
+    ["Missing", formatGhs(row.shrinkageMissing)],
+    ["Found", formatGhs(row.shrinkageFound)],
+    ["Other", formatGhs(row.shrinkageOther)],
     ["Cash", formatGhs(row.cash)],
     ["Card", formatGhs(row.card)],
     ["Mobile Money", formatGhs(row.mobileMoney)],
@@ -279,6 +285,8 @@ function Chart({
               <th scope="col">Period</th>
               <th scope="col">Revenue</th>
               <th scope="col">Gross profit</th>
+              <th scope="col">Shrinkage</th>
+              <th scope="col">Profit after shrinkage</th>
             </tr>
           </thead>
           <tbody>
@@ -295,6 +303,8 @@ function Chart({
                     <Bar percent={profit} negative={r.grossProfit < 0} />
                     <span>{formatGhs(r.grossProfit)}</span>
                   </td>
+                  <td>{formatGhs(r.shrinkage)}</td>
+                  <td>{formatGhs(r.profitAfterShrinkage)}</td>
                 </tr>
               );
             })}
@@ -363,6 +373,8 @@ function Items({
               <th scope="col">Revenue</th>
               <th scope="col">Gross profit</th>
               <th scope="col">Margin</th>
+              <th scope="col">Shrinkage</th>
+              <th scope="col">Profit after shrinkage</th>
             </tr>
           </thead>
           <tbody>
@@ -380,6 +392,8 @@ function Items({
                 <td>{formatGhs(i.revenue)}</td>
                 <td>{formatGhs(i.grossProfit)}</td>
                 <td>{formatMargin(i.marginPercent)}</td>
+                <td>{formatGhs(i.shrinkage)}</td>
+                <td>{formatGhs(i.profitAfterShrinkage)}</td>
               </tr>
             ))}
           </tbody>
