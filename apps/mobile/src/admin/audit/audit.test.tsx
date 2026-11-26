@@ -209,6 +209,10 @@ describe("audit list", () => {
     ["user_role_changed", "Changed role"],
     ["user_deactivated", "Deactivated user"],
     ["user_reactivated", "Reactivated user"],
+    ["item_created", "Created item"],
+    ["item_updated", "Edited item"],
+    ["item_deactivated", "Deactivated item"],
+    ["item_reactivated", "Reactivated item"],
   ])("%s reads %s", async (action, words) => {
     server.rows = [entry(1, { action })];
     await mount();
@@ -356,6 +360,10 @@ describe("filter by action", () => {
       "Changed role",
       "Deactivated user",
       "Reactivated user",
+      "Created item",
+      "Edited item",
+      "Deactivated item",
+      "Reactivated item",
     ]);
     expect(
       within(screen.getByRole("radio", { name: "All" })).getByText("✓ All"),
@@ -389,6 +397,31 @@ describe("filter by action", () => {
     await choose("All");
     expect(rowIds()).toEqual(idsOf(3, 2, 1));
     expect(auditReads().at(-1)!.path).not.toContain("action=");
+  });
+
+  it("choosing an item action ticks it and shows only those entries", async () => {
+    server.rows = [
+      entry(1, { action: "item_created", target_type: "item" }),
+      entry(2, { action: "item_updated", target_type: "item" }),
+      entry(3, { action: "item_deactivated", target_type: "item" }),
+      entry(4, { action: "item_reactivated", target_type: "item" }),
+      entry(5, { action: "item_updated", target_type: "item" }),
+    ];
+    await mount();
+    await choose("Edited item");
+    expect(
+      within(screen.getByRole("radio", { name: "Edited item" })).getByText(
+        "✓ Edited item",
+      ),
+    ).toBeTruthy();
+    expect(rowIds()).toEqual(idsOf(5, 2));
+    expect(auditReads().at(-1)!.path).toContain("&action=eq.item_updated&");
+    await choose("Reactivated item");
+    expect(rowIds()).toEqual(idsOf(4));
+    await choose("Created item");
+    expect(rowIds()).toEqual(idsOf(1));
+    await choose("Deactivated item");
+    expect(rowIds()).toEqual(idsOf(3));
   });
 
   it("loading more under a filter keeps the filter", async () => {
@@ -581,6 +614,82 @@ describe("audit entry", () => {
     expect(
       within(screen.getByTestId("audit-after")).getByText("active: true"),
     ).toBeTruthy();
+  });
+
+  describe("item entries", () => {
+    const ITEM = {
+      name: "Tin of milk",
+      barcode: null,
+      unit: "400g tin",
+      reorder_threshold: 12,
+      target_stock: 40,
+      active: true,
+    };
+    const itemEntry = (action: string, before: object | null, after: object) =>
+      entry(1, { action, target_type: "item", before, after });
+
+    it("the row target reads Item <name>, or Item <8 characters of the id> without a name", async () => {
+      server.rows = [
+        itemEntry("item_created", null, ITEM),
+        entry(2, { action: "item_updated", target_type: "item", after: {} }),
+      ];
+      await mount();
+      expect(row(1).getByText("Item Tin of milk")).toBeTruthy();
+      expect(row(1).getByText("Created item")).toBeTruthy();
+      expect(row(2).getByText("Item bbbbbbbb")).toBeTruthy();
+    });
+
+    it("item_created shows Nothing before and the six fields after, plain integers, barcode: null", async () => {
+      server.rows = [itemEntry("item_created", null, ITEM)];
+      await mount(`/admin/audit/${uid(1)}`);
+      expect(
+        within(screen.getByTestId("audit-before")).getByText("Nothing before"),
+      ).toBeTruthy();
+      const after = within(screen.getByTestId("audit-after"));
+      for (const line of [
+        "name: Tin of milk",
+        "barcode: null",
+        "unit: 400g tin",
+        "reorder_threshold: 12",
+        "target_stock: 40",
+        "active: true",
+      ])
+        expect(after.getByText(line)).toBeTruthy();
+      expect(screen.getByText("Created item")).toBeTruthy();
+      expect(screen.getByText("Item Tin of milk")).toBeTruthy();
+    });
+
+    it.each([
+      [
+        "item_updated",
+        "Edited item",
+        { name: "Tinned milk", reorder_threshold: 15 },
+      ],
+      ["item_deactivated", "Deactivated item", { active: false }],
+      ["item_reactivated", "Reactivated item", { active: true }],
+    ])(
+      "%s shows Before and After with all six fields",
+      async (action, words, change) => {
+        const before =
+          action === "item_reactivated" ? { ...ITEM, active: false } : ITEM;
+        server.rows = [itemEntry(action, before, { ...before, ...change })];
+        await mount(`/admin/audit/${uid(1)}`);
+        expect(screen.getByText(words)).toBeTruthy();
+        const b = within(screen.getByTestId("audit-before"));
+        const a = within(screen.getByTestId("audit-after"));
+        expect(b.getByText("reorder_threshold: 12")).toBeTruthy();
+        expect(b.getByText(`active: ${before.active}`)).toBeTruthy();
+        expect(b.getByText("barcode: null")).toBeTruthy();
+        expect(a.getByText("target_stock: 40")).toBeTruthy();
+        expect(a.getByText("unit: 400g tin")).toBeTruthy();
+        const next = { ...before, ...change };
+        expect(a.getByText(`name: ${next.name}`)).toBeTruthy();
+        expect(
+          a.getByText(`reorder_threshold: ${next.reorder_threshold}`),
+        ).toBeTruthy();
+        expect(a.getByText(`active: ${next.active}`)).toBeTruthy();
+      },
+    );
   });
 
   it("a deleted actor shows Deleted user on the detail too", async () => {

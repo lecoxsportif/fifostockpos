@@ -46,7 +46,7 @@ describe("auditPath", () => {
 });
 
 describe("labels", () => {
-  it("has words for all eight actions", () => {
+  it("has words for all twelve actions", () => {
     expect(AUDIT_ACTIONS.map(actionLabel)).toEqual([
       "Approved submission",
       "Rejected submission",
@@ -56,6 +56,37 @@ describe("labels", () => {
       "Changed role",
       "Deactivated user",
       "Reactivated user",
+      "Created item",
+      "Edited item",
+      "Deactivated item",
+      "Reactivated item",
+    ]);
+  });
+  it("names an item target by its name, or by 8 characters of the id without one", () => {
+    expect(
+      targetLabel(row({ targetType: "item", after: { name: "Tin of milk" } })),
+    ).toBe("Item Tin of milk");
+    expect(targetLabel(row({ targetType: "item", after: {} }))).toBe(
+      "Item bbbbbbbb",
+    );
+  });
+  it("writes item fields as name: value, thresholds as plain integers", () => {
+    expect(
+      fieldLines({
+        name: "Tin",
+        barcode: null,
+        unit: "tin",
+        reorder_threshold: 12,
+        target_stock: 40,
+        active: false,
+      }),
+    ).toEqual([
+      "name: Tin",
+      "barcode: null",
+      "unit: tin",
+      "reorder_threshold: 12",
+      "target_stock: 40",
+      "active: false",
     ]);
   });
   it("shows an unknown action as written", () => {

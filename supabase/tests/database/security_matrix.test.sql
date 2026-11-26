@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2750);
+select plan(2776);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -598,7 +598,8 @@ insert into m_funcs values
   ('register_device_token', false, true), ('unregister_device_token', false, true),
   ('low_stock_dispatch', false, false), ('low_stock_sync', false, false),
   ('low_stock_batches_changed', false, false), ('low_stock_items_changed', false, false),
-  ('low_stock_flush', false, false);
+  ('low_stock_flush', false, false),
+  ('audit_items_insert', false, false), ('audit_items_update', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
 -- function itself before any id lookup, so an unknown id still gives 42501 and not P0002.
@@ -747,7 +748,8 @@ select pg_temp.f('phash_distance', 'execute',
 select pg_temp.f(t, 'execute', 'select public.' || t || '()',
   'PF', 'PF', 'PF', 'PF', 'PF', 'ERR:0A000:trigger functions can only be called as triggers')
 from unnest(array['purchase_photos_record_upload', 'purchase_submissions_check_photo',
-  'purchase_photos_guard_update', 'purchase_submissions_redirect_merged']) t;
+  'purchase_photos_guard_update', 'purchase_submissions_redirect_merged',
+  'audit_items_insert', 'audit_items_update']) t;
 -- service_role is not the owner: it cannot execute the internal functions (the owner can).
 insert into ovr values
   ('check_purchase_photo', 'execute', 'service_role', 'PF'),
@@ -755,7 +757,9 @@ insert into ovr values
   ('purchase_photos_record_upload', 'execute', 'service_role', 'PF'),
   ('purchase_submissions_check_photo', 'execute', 'service_role', 'PF'),
   ('purchase_photos_guard_update', 'execute', 'service_role', 'PF'),
-  ('purchase_submissions_redirect_merged', 'execute', 'service_role', 'PF');
+  ('purchase_submissions_redirect_merged', 'execute', 'service_role', 'PF'),
+  ('audit_items_insert', 'execute', 'service_role', 'PF'),
+  ('audit_items_update', 'execute', 'service_role', 'PF');
 
 -- Push notification (#61). register_device_token and unregister_device_token are for signed-in
 -- users (an Admin registers; any signed-in user may remove their own row on sign-out). The

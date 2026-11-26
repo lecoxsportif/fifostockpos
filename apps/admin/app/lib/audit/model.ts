@@ -12,6 +12,10 @@ export const AUDIT_ACTIONS = [
   "user_deactivated",
   "user_reactivated",
   "items_merged",
+  "item_created",
+  "item_updated",
+  "item_deactivated",
+  "item_reactivated",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -25,6 +29,10 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   user_deactivated: "Deactivated user",
   user_reactivated: "Reactivated user",
   items_merged: "Items merged",
+  item_created: "Created item",
+  item_updated: "Edited item",
+  item_deactivated: "Deactivated item",
+  item_reactivated: "Reactivated item",
 };
 
 /** The words of an action; an action this app does not know is shown as the server wrote it. */
@@ -152,6 +160,10 @@ export function targetLabel(r: AuditRow): string {
   if (r.action === "items_merged") {
     const text = mergeSummary(r);
     if (text !== null) return text;
+  }
+  if (r.targetType === "item" && r.action !== "items_merged") {
+    const name = r.after.name;
+    return `Item ${typeof name === "string" && name !== "" ? name : short(r.targetId)}`;
   }
   const kind = TARGET_LABEL[r.targetType] ?? r.targetType;
   const detail =

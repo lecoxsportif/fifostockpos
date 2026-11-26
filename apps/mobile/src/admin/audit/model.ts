@@ -12,6 +12,10 @@ export const AUDIT_ACTIONS = [
   "user_role_changed",
   "user_deactivated",
   "user_reactivated",
+  "item_created",
+  "item_updated",
+  "item_deactivated",
+  "item_reactivated",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -24,6 +28,10 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   user_role_changed: "Changed role",
   user_deactivated: "Deactivated user",
   user_reactivated: "Reactivated user",
+  item_created: "Created item",
+  item_updated: "Edited item",
+  item_deactivated: "Deactivated item",
+  item_reactivated: "Reactivated item",
 };
 
 /** The words of an action; an action this app does not know is shown as the server wrote it. */
@@ -35,6 +43,7 @@ const TARGET_LABEL: Record<string, string> = {
   batch: "Batch",
   flag: "Flag",
   user: "User",
+  item: "Item",
 };
 
 export interface AuditRow {
@@ -136,6 +145,10 @@ export const actorLabel = (r: AuditRow) =>
 
 /** `Submission 1a2b3c4d`, or `User <e-mail>`. A type this app does not know is shown as written. */
 export function targetLabel(r: AuditRow): string {
+  if (r.targetType === "item") {
+    const name = r.after.name;
+    return `Item ${typeof name === "string" && name !== "" ? name : short(r.targetId)}`;
+  }
   const kind = TARGET_LABEL[r.targetType] ?? r.targetType;
   const detail =
     r.targetType === "user" && r.targetEmail !== null

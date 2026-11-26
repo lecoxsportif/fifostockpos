@@ -111,6 +111,10 @@ describe("the audit list", () => {
     ["user_deactivated", "Deactivated user"],
     ["user_reactivated", "Reactivated user"],
     ["items_merged", "Items merged"],
+    ["item_created", "Created item"],
+    ["item_updated", "Edited item"],
+    ["item_deactivated", "Deactivated item"],
+    ["item_reactivated", "Reactivated item"],
     ["something_new", "something_new"],
   ])("writes %s as %s", async (action, words) => {
     backend.tables.admin_audit_log.push(auditRow({ action }));
@@ -154,7 +158,7 @@ describe("the audit list", () => {
     ]);
   });
 
-  it("filters by action, All plus the eight actions", async () => {
+  it("filters by action, All plus every action", async () => {
     backend.tables.admin_audit_log.push(
       auditRow({ action: "stock_adjusted" }),
       auditRow({
@@ -178,14 +182,75 @@ describe("the audit list", () => {
       "Deactivated user",
       "Reactivated user",
       "Items merged",
+      "Created item",
+      "Edited item",
+      "Deactivated item",
+      "Reactivated item",
     ]);
-    expect(AUDIT_ACTIONS).toHaveLength(9);
+    expect(AUDIT_ACTIONS).toHaveLength(13);
     fireEvent.change(screen.getByLabelText("Action"), {
       target: { value: "flag_resolved" },
     });
     await settle();
     expect(bodyRows()).toHaveLength(1);
     expect(cellsOf(bodyRows()[0]!)[2]).toBe("Resolved flag");
+  });
+
+  it("choosing an item action shows only those entries", async () => {
+    const mk = (action: string, minute: number) =>
+      auditRow({
+        id: newId(),
+        action,
+        target_type: "item",
+        after: { name: `Item ${action}` },
+        created_at: `2026-11-16T10:0${minute}:00+00:00`,
+      });
+    backend.tables.admin_audit_log.push(
+      mk("item_created", 1),
+      mk("item_updated", 2),
+      mk("item_deactivated", 3),
+      mk("item_reactivated", 4),
+      auditRow({
+        action: "flag_resolved",
+        created_at: "2026-11-15T00:00:00+00:00",
+      }),
+    );
+    await openList();
+    for (const [value, words] of [
+      ["item_created", "Created item"],
+      ["item_updated", "Edited item"],
+      ["item_deactivated", "Deactivated item"],
+      ["item_reactivated", "Reactivated item"],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText("Action"), { target: { value } });
+      await settle();
+      expect(bodyRows()).toHaveLength(1);
+      expect(cellsOf(bodyRows()[0]!)[2]).toBe(words);
+      expect(cellsOf(bodyRows()[0]!)[3]).toBe(`Item Item ${value}`);
+    }
+  });
+
+  it("names an item target Item <name>, or Item <8 characters of the id> without a name", async () => {
+    backend.tables.admin_audit_log.push(
+      auditRow({
+        action: "item_updated",
+        target_type: "item",
+        target_id: "1a2b3c4d-0000-4000-8000-000000000000",
+        after: { name: "Tin of milk" },
+      }),
+      auditRow({
+        action: "item_updated",
+        target_type: "item",
+        target_id: "2b3c4d5e-0000-4000-8000-000000000000",
+        after: {},
+        created_at: "2026-11-15T00:00:00+00:00",
+      }),
+    );
+    await openList();
+    expect(bodyRows().map((r) => cellsOf(r)[3])).toEqual([
+      "Item Tin of milk",
+      "Item 2b3c4d5e",
+    ]);
   });
 
   it("says No audit entries yet, and No entries of this type under a filter", async () => {
@@ -285,6 +350,72 @@ describe("an audit entry", () => {
     backend.tables.admin_audit_log.push(auditRow({ id: ID, before: null }));
     await open();
     expect(screen.getByText("Nothing before")).toBeInTheDocument();
+  });
+
+  describe("item entries", () => {
+    const ITEM = {
+      name: "Tin of milk",
+      barcode: null,
+      unit: "400g tin",
+      reorder_threshold: 12,
+      target_stock: 40,
+      active: true,
+    };
+    const section = (h: string) =>
+      within(screen.getByRole("heading", { name: h }).closest("section")!);
+
+    it("item_created shows Nothing before and the six fields after as plain values", async () => {
+      backend.tables.admin_audit_log.push(
+        auditRow({
+          id: ID,
+          action: "item_created",
+          target_type: "item",
+          before: null,
+          after: ITEM,
+        }),
+      );
+      await open();
+      expect(screen.getByText("Created item")).toBeInTheDocument();
+      expect(screen.getByText("Item Tin of milk")).toBeInTheDocument();
+      expect(screen.getByText("Nothing before")).toBeInTheDocument();
+      for (const line of [
+        "name: Tin of milk",
+        "barcode: null",
+        "unit: 400g tin",
+        "reorder_threshold: 12",
+        "target_stock: 40",
+        "active: true",
+      ])
+        expect(section("After").getByText(line)).toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        "item_updated",
+        "Edited item",
+        { name: "Tinned milk", reorder_threshold: 15 },
+      ],
+      ["item_deactivated", "Deactivated item", { active: false }],
+      ["item_reactivated", "Reactivated item", { active: true }],
+    ])(
+      "%s shows Before and After with all six fields",
+      async (action, words, change) => {
+        const before =
+          action === "item_reactivated" ? { ...ITEM, active: false } : ITEM;
+        const after = { ...before, ...change };
+        backend.tables.admin_audit_log.push(
+          auditRow({ id: ID, action, target_type: "item", before, after }),
+        );
+        await open();
+        expect(screen.getByText(words)).toBeInTheDocument();
+        for (const [h, o] of [
+          ["Before", before],
+          ["After", after],
+        ] as const)
+          for (const [k, v] of Object.entries(o))
+            expect(section(h).getByText(`${k}: ${v}`)).toBeInTheDocument();
+      },
+    );
   });
 
   it("says This entry no longer exists for an unknown id, with a link back", async () => {

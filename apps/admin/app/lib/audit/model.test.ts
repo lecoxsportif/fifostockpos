@@ -45,7 +45,7 @@ describe("auditBase", () => {
 });
 
 describe("labels", () => {
-  it("has words for all nine actions", () => {
+  it("has words for all thirteen actions", () => {
     expect(AUDIT_ACTIONS.map(actionLabel)).toEqual([
       "Approved submission",
       "Rejected submission",
@@ -56,6 +56,10 @@ describe("labels", () => {
       "Deactivated user",
       "Reactivated user",
       "Items merged",
+      "Created item",
+      "Edited item",
+      "Deactivated item",
+      "Reactivated item",
     ]);
   });
   it("shows an unknown action as written", () => {
@@ -64,6 +68,41 @@ describe("labels", () => {
   it("names the actor by e-mail, or as a deleted user with the first 8 characters of the id", () => {
     expect(actorLabel(row())).toBe("admin@example.com");
     expect(actorLabel(row({ actorEmail: null }))).toBe("Deleted user aaaaaaaa");
+  });
+  it("names an item target by its name, or by 8 characters of the id without one", () => {
+    expect(
+      targetLabel(
+        row({
+          targetType: "item",
+          action: "item_created",
+          after: { name: "Tin of milk" },
+        }),
+      ),
+    ).toBe("Item Tin of milk");
+    expect(
+      targetLabel(
+        row({ targetType: "item", action: "item_updated", after: {} }),
+      ),
+    ).toBe("Item bbbbbbbb");
+  });
+  it("writes item fields as name: value, thresholds as plain integers", () => {
+    expect(
+      fieldLines({
+        name: "Tin",
+        barcode: null,
+        unit: "tin",
+        reorder_threshold: 12,
+        target_stock: 40,
+        active: false,
+      }),
+    ).toEqual([
+      "name: Tin",
+      "barcode: null",
+      "unit: tin",
+      "reorder_threshold: 12",
+      "target_stock: 40",
+      "active: false",
+    ]);
   });
   it("names a target by type and the first 8 characters of its id, a user by e-mail", () => {
     expect(targetLabel(row())).toBe("Flag bbbbbbbb");
