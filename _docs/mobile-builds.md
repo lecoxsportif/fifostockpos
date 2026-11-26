@@ -13,7 +13,7 @@ The same code is built in three flavours. They have different package names, so 
 | `production`  | FIFO Stock & POS           | `com.fifostockpos.mobile`         | `production`    | `production`   |
 
 - `production` is what the shop uses. `preview` is for trying a build before it goes to the shop. `development` is for developers (it needs the dev client, #85).
-- All three are Android APK files for internal distribution (a store bundle is #64). The settings live in `apps/mobile/eas.json` and `apps/mobile/app.config.ts`.
+- All three are Android APK files for internal distribution (distribution stays internal; decision recorded in #64). The settings live in `apps/mobile/eas.json` and `apps/mobile/app.config.ts`.
 - If the build variant is missing or unknown, the app is built as `development`, never as `production`.
 - The backend addresses are not in the repository. Each EAS environment holds `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` and `EXPO_PUBLIC_POWERSYNC_URL` (see [`deploy.md`](deploy.md), "App configuration"; placeholders are in `apps/mobile/.env.production.example`). `preview` and `production` builds refuse to start if the Supabase or PowerSync address is not `https://`.
 - A development build prints one line at start, for example `[backend] variant=development supabase=10.0.2.2:54321 powersync=10.0.2.2:8080`. It shows hosts only, never a key, and nothing is printed in preview or production.
