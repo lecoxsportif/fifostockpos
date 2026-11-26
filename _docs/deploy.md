@@ -130,6 +130,63 @@ The app reads three values in `apps/mobile/src/db/config.ts`:
 
 The service key (service role or secret key) must **never** be put in an `EXPO_PUBLIC_*` variable: those are readable by anyone who has the app. The values are baked into the build when it is made, so changing one needs a new build ([`mobile-builds.md`](mobile-builds.md), #48). each EAS environment (`development`, `preview`, `production`) holds its own set. `apps/mobile/.env.production.example` has placeholder values; copy it to `.env.production`, which git ignores.
 
+## Production monitoring
+
+`.github/workflows/production-health.yml` (issue #63) probes the hosted backend every hour and tells the owner and developer by GitHub e-mail when something stops answering, and again when it recovers. No new service, secret or dependency: it uses `actions/checkout`, the Node and `gh` already on the runner, and `scripts/health-check.mjs` (Node's built-in `fetch`). It never touches the `production` environment, so a scheduled run does not wait for the deploy approval.
+
+### What is watched
+
+Each probe has a 10 second timeout and up to 3 attempts 10 seconds apart; one failed attempt followed by a success raises no alert.
+
+| Probe                           | Request                                                  | Counts as up                                                              |
+| ------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Auth                            | `GET <url>/auth/v1/health` with the anon key             | 200                                                                       |
+| REST (database reachable)       | `GET <url>/rest/v1/` with the anon key                   | any status below 500 (200 against the local stack)                        |
+| Edge Function `admin-users`     | `GET <url>/functions/v1/admin-users`, no credentials     | 401 or 403 (alive and refusing; 401 locally)                              |
+| Edge Function `photo-integrity` | `GET <url>/functions/v1/photo-integrity`, no credentials | 401 or 403 (401 locally)                                                  |
+| Edge Function `low-stock-push`  | `GET <url>/functions/v1/low-stock-push`, no credentials  | 401, 403 or 405 (405 locally: it accepts POST only and checks that first) |
+| PowerSync                       | `GET $MONITOR_POWERSYNC_URL`                             | any status below 500 (404 from the local service)                         |
+
+The REST request and the function statuses were checked against the local stack with `supabase functions serve`. A function not deployed to production answers 404 and fails the check, which is correct. `photo-integrity` is not deployed yet (#125), so the check fails until it is. For PowerSync any HTTP answer proves the service is up; no health path is assumed. How PowerSync Cloud answers on its instance URL is **not verified locally, owner to verify**.
+
+The script prints one line per probe (`OK` or `FAIL`, the name, the status code or `timeout` / `refused` / `error`, the attempts). It never prints a key, a header or a response body.
+
+### The three variables
+
+Set them in the repository under Settings > Secrets and variables > Actions > **Variables** (repository variables, not the `production` environment, which a scheduled run cannot use). All three are public by design: the anon key ships inside the app, see "App configuration".
+
+| Variable                    | Value                                        |
+| --------------------------- | -------------------------------------------- |
+| `MONITOR_SUPABASE_URL`      | The project URL, `https://<ref>.supabase.co` |
+| `MONITOR_SUPABASE_ANON_KEY` | The anon (publishable) key                   |
+| `MONITOR_POWERSYNC_URL`     | The PowerSync instance URL                   |
+
+Until all three are set the run succeeds, prints a `::warning::` naming the missing variable, writes "Monitoring not configured" to the job summary and opens no issue.
+
+### How to read an alert
+
+A failing run is red and opens one issue titled `Production health check failing` with the label `production-alert` (the workflow creates the label if it is missing). Its body lists each failed probe with the status and attempts, and a link to the run. While the issue is open, each further failing run adds one comment and no second issue is opened. The first passing run adds a "Recovered" comment and closes the issue. Nothing in the repository names a person: the owner and developer use Watch > Custom > Issues on the repository (or are assigned to the alert issue) to get the e-mail. GitHub also e-mails the person who last edited the schedule when a scheduled run fails.
+
+What to do: open the run link, read the failed lines, then open the Supabase dashboard (or the PowerSync dashboard) for that service. A free Supabase project that is paused for inactivity shows as an Auth failure: restore it from the dashboard. Auth and REST failing together point at the whole project; one function failing alone points at that function (not deployed, or crashed).
+
+### Limits
+
+- Scheduled runs: GitHub may delay or drop them under load, so one missed hour is normal and is not an alert. This is not a 24/7 guarantee. The hourly cadence is about 720 billable minutes a month on a private repository (GitHub Free includes 2000) and free on a public one.
+- Nobody is told when the workflow is disabled or deleted (GitHub also disables scheduled workflows of a public repository after 60 days without activity). After any repository change, check in the Actions tab that `Production health` is still enabled.
+- A manual run overlapping a scheduled one waits (a `concurrency` group without cancel), so it cannot open a duplicate issue.
+- Blind spots until they are done: backup freshness (#215), stuck push messages, unhashed photos and stale uploads (#214), app crashes (#216).
+- Planned maintenance: close the alert issue by hand when it is over, or disable the workflow (Actions tab > Production health > Disable) and enable it again afterwards.
+
+### Owner to verify
+
+The real run is **not verified locally, owner to verify**: it needs the pushed workflow and the hosted project (#186). The script was run by hand against the local stack (all up: exit 0; after `supabase stop`: non-zero), but not the workflow, the issue opening, commenting and closing, or the scheduled trigger. After #186: set the variables, run the workflow once from the Actions tab (`Run workflow`), check the summary, and optionally prove the alert path by setting a wrong `MONITOR_POWERSYNC_URL` and watching the issue appear and then close.
+
+Also check, and record the result here: in the Supabase dashboard, which built-in notifications and usage alerts the plan offers; in the PowerSync dashboard, which metrics and alerts exist.
+
+| Date | Supabase notifications and usage alerts | PowerSync metrics and alerts |
+| ---- | --------------------------------------- | ---------------------------- |
+|      |                                         |                              |
+
 ## Rollback
 
 Migrations only move forward: there are no down migrations. A bad migration is fixed by a **new corrective migration** through the normal workflow (merge, checks, approval).

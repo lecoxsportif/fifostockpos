@@ -1,0 +1,83 @@
+# Production health check (#63). Hourly probes of the hosted Supabase project (Auth, REST, the
+# three Edge Functions) and PowerSync. A failure turns the run red (GitHub e-mails the person
+# who last edited the schedule) and opens one `production-alert` issue; later failures comment
+# on it, and the first passing run comments "recovered" and closes it. How it works, the three
+# variables and the blind spots: _docs/deploy.md ("Production monitoring").
+#
+# No `environment:` (a scheduled run must not wait for the `production` approval) and no secret.
+# The three values are repository variables (not environment variables) and are public by design.
+# Only schedule and workflow_dispatch trigger it: no push, no pull_request.
+name: Production health
+
+on:
+  schedule:
+    # Hourly. GitHub may delay or drop scheduled runs under load: one missed hour is normal.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# A manual run overlapping a scheduled one waits; it never cancels the other, so there is no
+# race that opens two alert issues.
+concurrency:
+  group: production-health
+  cancel-in-progress: false
+
+jobs:
+  health:
+    name: health
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MONITOR_SUPABASE_URL: ${{ vars.MONITOR_SUPABASE_URL }}
+      MONITOR_SUPABASE_ANON_KEY: ${{ vars.MONITOR_SUPABASE_ANON_KEY }}
+      MONITOR_POWERSYNC_URL: ${{ vars.MONITOR_POWERSYNC_URL }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Probe production
+        id: probe
+        run: |
+          set +e
+          node scripts/health-check.mjs | tee "$RUNNER_TEMP/health.txt"
+          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/health.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      # Not configured (a variable is empty): the script already warned and exited 0. Nothing is
+      # alarmed and no issue is touched.
+      - name: Open, update or close the alert issue
+        run: |
+          if grep -q "not configured" "$RUNNER_TEMP/health.txt"; then
+            echo "Monitoring not configured: no alert action."
+            exit 0
+          fi
+          TITLE="Production health check failing"
+          gh label create production-alert --color B60205 --description "Production health check failing" 2>/dev/null || true
+          OPEN=$(gh issue list --label production-alert --state open --search "$TITLE in:title" --json number --jq '.[0].number // empty')
+          if [ "${{ steps.probe.outputs.code }}" != "0" ]; then
+            {
+              echo "Failed probes (probe, status, attempts):"
+              echo
+              grep '^FAIL ' "$RUNNER_TEMP/health.txt" | sed 's/^/- /'
+              echo
+              echo "Run: $RUN_URL"
+            } > "$RUNNER_TEMP/body.md"
+            if [ -z "$OPEN" ]; then
+              gh issue create --title "$TITLE" --label production-alert --body-file "$RUNNER_TEMP/body.md"
+            else
+              gh issue comment "$OPEN" --body-file "$RUNNER_TEMP/body.md"
+            fi
+          elif [ -n "$OPEN" ]; then
+            gh issue comment "$OPEN" --body "Recovered: all probes passed. Run: $RUN_URL"
+            gh issue close "$OPEN"
+          fi
+
+      - name: Fail the run when a probe failed
+        if: ${{ steps.probe.outputs.code != '0' }}
+        run: |
+          echo "::error::A production probe failed, see the job summary"
+          exit 1
