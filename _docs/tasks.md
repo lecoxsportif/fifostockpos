@@ -12,6 +12,7 @@
 - Refunds and voids are logged as new entries and flagged for Admin review.
 - The Admin sets a target stock level for each item. The shopping list tops each item up to its target.
 - Admin screens live inside the mobile app first and need an internet connection. The web dashboard is Phase 2.
+- Item CSV import/export: not built, decided 2026-11-27 (#67, option A). Items are added through the form; a one-time first catalogue load can use an outside script. Revisit with create-only import if a spreadsheet catalogue of 50+ items needs loading, or with export only if a catalogue backup is wanted.
 
 ---
 
