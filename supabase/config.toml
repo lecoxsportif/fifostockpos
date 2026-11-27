@@ -48,3 +48,8 @@ sql_paths = ["./seed.sql"]
 # JWT, so the gateway must not verify a JWT for it. It checks the secret itself.
 [functions.low-stock-push]
 verify_jwt = false
+
+# The weekly report email (#66) is called by pg_cron through pg_net with a shared secret, not a
+# user JWT. It checks the secret itself.
+[functions.report-email]
+verify_jwt = false

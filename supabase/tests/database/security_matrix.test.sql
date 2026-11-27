@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2776);
+select plan(2866);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -479,6 +479,14 @@ select pg_temp.s('push_outbox', 'insert',
 select pg_temp.s('push_outbox', 'update', $q$update public.push_outbox set body = 'y'$q$, null,
   'P', 'P', 'P', 'P', 'P', null);
 
+-- report_email_log (#66): closed to every API role; only service_role (the Edge Function) reads and
+-- inserts, which is not asserted here (pgTAP report_email.test.sql does).
+select pg_temp.s('report_email_log', op, q, null, 'P', 'P', 'P', 'P', 'P', null)
+from (values ('select', 'select * from public.report_email_log'),
+  ('delete', 'delete from public.report_email_log'),
+  ('insert', $q$insert into public.report_email_log (period_start, period_end, status) values ('2020-01-06', '2020-01-12', 'sent')$q$),
+  ('update', $q$update public.report_email_log set error = 'x'$q$)) v(op, q);
+
 -- views
 select pg_temp.s('my_shifts', 'select',
   'select id, opened_at, opening_float, closed_at, counted_cash, created_at from public.my_shifts', 9,
@@ -536,7 +544,7 @@ select pg_temp.s('admin_shopping_list', 'update', $q$update public.admin_shoppin
 select pg_temp.s('admin_shopping_list', 'delete', 'delete from public.admin_shopping_list', null,
   'PV', 'PV', 'PV', 'PV', 'PV', null);
 
--- TRUNCATE, with and without cascade, on all 19 tables: P for everyone but the owner and
+-- TRUNCATE, with and without cascade, on all 20 tables: P for everyone but the owner and
 -- service_role. The append-only tables also stop those two (statement triggers, 23000).
 select pg_temp.s(t, 'truncate' || x,
   'truncate public.' || t || x, null, 'P', 'P', 'P', 'P', 'P',
@@ -546,7 +554,7 @@ select pg_temp.s(t, 'truncate' || x,
 from unnest(array['profiles', 'items', 'purchase_submissions', 'inventory_batches', 'sales',
   'sale_lines', 'sale_line_allocations', 'sale_line_shortfalls', 'flags', 'refunds',
   'refund_allocations', 'shifts', 'purchase_photos', 'item_price_state', 'stock_adjustments',
-  'audit_log', 'device_tokens', 'low_stock_state', 'push_outbox']) t, unnest(array['', ' cascade']) x;
+  'audit_log', 'device_tokens', 'low_stock_state', 'push_outbox', 'report_email_log']) t, unnest(array['', ' cascade']) x;
 
 -- Exceptions to the column rule: the profiles row of a user with no profile or no sub does
 -- not exist, so "own" is 0 rows for them.
@@ -599,6 +607,7 @@ insert into m_funcs values
   ('low_stock_dispatch', false, false), ('low_stock_sync', false, false),
   ('low_stock_batches_changed', false, false), ('low_stock_items_changed', false, false),
   ('low_stock_flush', false, false),
+  ('report_email_data', false, false), ('report_email_dispatch', false, false),
   ('audit_items_insert', false, false), ('audit_items_update', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
@@ -780,6 +789,14 @@ from (values ('low_stock_dispatch', 'select public.low_stock_dispatch(1)'),
   ('low_stock_items_changed', 'select public.low_stock_items_changed()'),
   ('low_stock_flush', 'select public.low_stock_flush()')) v(t, q);
 
+-- Weekly report email (#66). report_email_data is for service_role only (the Edge Function);
+-- report_email_dispatch is run by pg_cron as the owner and is executable by nobody else.
+select pg_temp.f('report_email_data', 'execute',
+  $q$select public.report_email_data('2020-01-06', '2020-01-12')$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
+select pg_temp.f('report_email_dispatch', 'execute', 'select public.report_email_dispatch()',
+  'PF', 'PF', 'PF', 'PF', 'PF', null);
+
 -- User management (#44). Execute for service_role only (the Edge Function). service_role and
 -- the owner run as actor a1 (an active Admin) on the target d1.
 select pg_temp.f('admin_assign_new_user', 'execute',
@@ -839,7 +856,7 @@ insert into m_rels values
   ('profiles', 'r'), ('items', 'r'), ('purchase_submissions', 'r'), ('inventory_batches', 'r'),
   ('sales', 'r'), ('sale_lines', 'r'), ('sale_line_allocations', 'r'),
   ('sale_line_shortfalls', 'r'), ('flags', 'r'), ('refunds', 'r'), ('refund_allocations', 'r'),
-  ('shifts', 'r'), ('purchase_photos', 'r'), ('item_price_state', 'r'), ('stock_adjustments', 'r'), ('audit_log', 'r'), ('device_tokens', 'r'), ('low_stock_state', 'r'), ('push_outbox', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
+  ('shifts', 'r'), ('purchase_photos', 'r'), ('item_price_state', 'r'), ('stock_adjustments', 'r'), ('audit_log', 'r'), ('device_tokens', 'r'), ('low_stock_state', 'r'), ('push_outbox', 'r'), ('report_email_log', 'r'), ('my_shifts', 'v'), ('admin_shifts', 'v'),
   ('item_prices', 'v'), ('admin_low_stock', 'v'), ('admin_shopping_list', 'v'),
   ('admin_audit_log', 'v');
 
@@ -907,9 +924,9 @@ insert into m_policies values
 -- RLS on for every table, off for none, and the check can fail.
 select is_empty($$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity $$,
-  'RLS is on for all 19 tables');
+  'RLS is on for all 20 tables');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind in ('r','p')), 19, 'there are exactly 19 tables');
+  where n.nspname = 'public' and c.relkind in ('r','p')), 20, 'there are exactly 20 tables');
 alter table public.items disable row level security;
 select is((select string_agg(c.relname::text, ',') from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity),

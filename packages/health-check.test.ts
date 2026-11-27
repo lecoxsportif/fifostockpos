@@ -42,6 +42,7 @@ const healthy: Handler = (path) => {
   if (path.startsWith("/auth/v1/health")) return 200;
   if (path.startsWith("/rest/v1/")) return 200;
   if (path.startsWith("/functions/v1/low-stock-push")) return 405;
+  if (path.startsWith("/functions/v1/report-email")) return 405;
   if (path.startsWith("/functions/v1/")) return 401;
   return 404; // PowerSync: any answer below 500 counts
 };
@@ -78,9 +79,10 @@ describe("scripts/health-check.mjs", () => {
     const url = await fake(healthy);
     const { code, out } = await run(cfg(url));
     expect(code).toBe(0);
-    expect(out.trim().split("\n")).toHaveLength(6);
+    expect(out.trim().split("\n")).toHaveLength(7);
     expect(out).toContain("OK auth 200 attempts=1");
     expect(out).toContain("OK function:low-stock-push 405 attempts=1");
+    expect(out).toContain("OK function:report-email 405 attempts=1");
     expect(out).not.toContain("FAIL");
   });
 

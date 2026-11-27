@@ -145,6 +145,7 @@ Each probe has a 10 second timeout and up to 3 attempts 10 seconds apart; one fa
 | Edge Function `admin-users`     | `GET <url>/functions/v1/admin-users`, no credentials     | 401 or 403 (alive and refusing; 401 locally)                              |
 | Edge Function `photo-integrity` | `GET <url>/functions/v1/photo-integrity`, no credentials | 401 or 403 (401 locally)                                                  |
 | Edge Function `low-stock-push`  | `GET <url>/functions/v1/low-stock-push`, no credentials  | 401, 403 or 405 (405 locally: it accepts POST only and checks that first) |
+| Edge Function `report-email`    | `GET <url>/functions/v1/report-email`, no credentials    | 401, 403 or 405 (405 locally: POST only, checked first)                   |
 | PowerSync                       | `GET $MONITOR_POWERSYNC_URL`                             | any status below 500 (404 from the local service)                         |
 
 The REST request and the function statuses were checked against the local stack with `supabase functions serve`. A function not deployed to production answers 404 and fails the check, which is correct. `photo-integrity` is not deployed yet (#125), so the check fails until it is. For PowerSync any HTTP answer proves the service is up; no health path is assumed. How PowerSync Cloud answers on its instance URL is **not verified locally, owner to verify**.

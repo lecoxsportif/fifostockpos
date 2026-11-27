@@ -75,6 +75,8 @@ const noSchemaYet: Record<string, string> = {
   low_stock_state: "low-stock push state, maintained by triggers only (#61)",
   push_outbox:
     "push messages, written by triggers and read by an Edge Function (#61)",
+  report_email_log:
+    "one row per weekly report email attempt, written by the report-email Edge Function (#66)",
 };
 
 const enumMappings: EnumMapping[] = [

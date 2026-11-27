@@ -13,11 +13,12 @@ const TIMEOUT_MS = Number(process.env.HEALTH_TIMEOUT_MS ?? 10_000);
 const RETRY_DELAY_MS = Number(process.env.HEALTH_RETRY_DELAY_MS ?? 10_000);
 const ATTEMPTS = 3;
 // Unauthenticated GET, checked against the local stack with `supabase functions serve`:
-// admin-users and photo-integrity answer 401; low-stock-push (verify_jwt = false, POST only)
-// answers 405 before it looks at credentials. All three are "alive and refusing".
+// admin-users and photo-integrity answer 401; low-stock-push and report-email (verify_jwt = false, POST only)
+// answer 405 before they look at credentials. All four are "alive and refusing".
 const FUNCTIONS = {
   "admin-users": [401, 403],
   "low-stock-push": [401, 403, 405],
+  "report-email": [401, 403, 405],
   "photo-integrity": [401, 403],
 };
 
