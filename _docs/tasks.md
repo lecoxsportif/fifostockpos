@@ -16,6 +16,7 @@
 - Discounts: not built, decided 2026-11-27 (#68, option A). The cashier cannot change the price; the Admin changes a selling price through the batch price. Revisit when a recurring negotiated price cannot be fixed by the batch price.
 - Tax: not built, decided 2026-11-27 (#68, option A). Prices are what the customer pays; no tax is added or shown. Revisit when there is a legal or customer requirement for tax invoices; the owner must state the rules (rates, tax-inclusive prices, registration) first.
 - Split payments: not built, decided 2026-11-27 (#68, option A). A customer paying with two methods is rung as two sales. Revisit when a customer type or sale volume makes the two-sale workaround a real problem.
+- Shift handover: not built, decided 2026-11-27 (#69, option A). A cashier closes the shift with a blind count and the next cashier opens a new shift; the Admin compares the counted cash with the next opening float. Revisit when shifts change hands 3+ times a day or a drawer is shared by two cashiers at once.
 
 ---
 
