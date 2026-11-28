@@ -84,6 +84,6 @@ Offline phones: a phone with no connection keeps running its old version until i
 
 Blocking other app installs by policy would need a managed device; it was decided not to build device management (#77). Do the checklist by hand on each phone and review it now and then.
 
-## iOS (optional)
+## iOS
 
-Not built and not tested here. It would need a paid Apple developer account and each iPhone registered for internal builds. The app identifiers are already set for it. See #79.
+Android only, decided in #79. iOS is not built and not tested here; staff use Android phones, and the shop issues one to anyone without one. The decision and when to revisit it are in [`tasks.md`](tasks.md). If it is revisited, it would need a paid Apple developer account and each iPhone registered for internal builds; the app identifiers are already set for it.
