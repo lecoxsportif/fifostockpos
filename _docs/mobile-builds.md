@@ -24,6 +24,8 @@ All commands are run from the `apps/mobile` folder with `npx eas-cli ...` (EAS C
 
 Creating the Expo account and project, `npx eas-cli login`, `npx eas-cli init`, entering the EAS environment variables, the first real build and the first test on a phone are done by the owner and tracked in #188. Everything below assumes that is done.
 
+After the first install, the camera and scanner are checked on a real phone with [`device-testing.md`](device-testing.md) (#80).
+
 ## Install on a shop phone
 
 1. Open the build link (or scan its QR code) on the phone. EAS shows it after a build and on the build page.
