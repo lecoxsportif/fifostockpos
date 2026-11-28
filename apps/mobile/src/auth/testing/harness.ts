@@ -124,7 +124,13 @@ export function seedStore(
 
 export class FakeClient implements AuthClient {
   readonly log: string[] = [];
-  accounts: Account[] = Object.values(ACCOUNTS);
+  accounts: Account[] = Object.values(ACCOUNTS).map((a) => ({ ...a }));
+  /** Per user id: the first token generation that is still valid (a password change ends older ones). */
+  private minGeneration = new Map<string, number>();
+  /** Set to answer the next changePassword calls with this error instead of the fake server. */
+  changePasswordFails: AuthError | null = null;
+  /** What the fake server returns as `session` on success (null: it could not make one). */
+  changePasswordNoSession = false;
   /** Set to make every call reject with this kind. */
   failAll: AuthError | null = null;
   profileOverride: ProfileRow | null | undefined = undefined;
@@ -146,6 +152,9 @@ export class FakeClient implements AuthClient {
     if (this.failAll) throw this.failAll;
     const a = this.accounts.find((x) => refreshToken.includes(x.id));
     if (!a) throw new AuthError("session_ended");
+    const generation = Number(/-(\d+)$/.exec(refreshToken)?.[1] ?? 0);
+    if (generation < (this.minGeneration.get(a.id) ?? 0))
+      throw new AuthError("session_ended");
     this.n += 1;
     return tokensFor(a, {
       accessToken: `access-${a.id}-${this.n}`,
@@ -159,6 +168,38 @@ export class FakeClient implements AuthClient {
     if (this.profileOverride !== undefined) return this.profileOverride;
     return this.accounts.find((x) => x.id === userId)?.profile ?? null;
   });
+
+  /** The server side of #71: the token names the user; the password is checked and replaced. */
+  changePassword = jest.fn(
+    async (accessToken: string, current: string, next: string) => {
+      this.log.push("changePassword");
+      if (this.failAll) throw this.failAll;
+      if (this.changePasswordFails) throw this.changePasswordFails;
+      if (this.hold) await this.hold;
+      const a = this.accounts.find((x) => accessToken.includes(x.id));
+      const generation = Number(/-(\d+)$/.exec(accessToken)?.[1] ?? 0);
+      if (!a || generation < (this.minGeneration.get(a.id) ?? 0))
+        throw new AuthError("unauthorized");
+      if (a.password !== current) throw new AuthError("wrong_password");
+      if (next.length < 8) throw new AuthError("weak_password");
+      if (next === current) throw new AuthError("same_password");
+      a.password = next;
+      this.n += 1;
+      this.minGeneration.set(a.id, this.n);
+      if (this.changePasswordNoSession) return { session: null };
+      const t = tokensFor(a, {
+        accessToken: `access-${a.id}-${this.n}`,
+        refreshToken: `refresh-${a.id}-${this.n}`,
+      });
+      return {
+        session: {
+          accessToken: t.accessToken,
+          refreshToken: t.refreshToken,
+          expiresAt: t.expiresAt,
+        },
+      };
+    },
+  );
 
   signOut = jest.fn(async () => {
     this.log.push("signOut");

@@ -27,7 +27,7 @@ export interface GoTrueClientOptions {
   now?: () => number;
 }
 
-type Purpose = "signIn" | "refresh" | "profile" | "logout";
+type Purpose = "signIn" | "refresh" | "profile" | "logout" | "changePassword";
 
 function parseJson(text: string): unknown {
   try {
@@ -37,9 +37,9 @@ function parseJson(text: string): unknown {
   }
 }
 
-function errorCodeOf(body: unknown): string | undefined {
-  if (body && typeof body === "object" && "error_code" in body) {
-    const c = (body as { error_code: unknown }).error_code;
+function errorCodeOf(body: unknown, field = "error_code"): string | undefined {
+  if (body && typeof body === "object" && field in body) {
+    const c = (body as Record<string, unknown>)[field];
     return typeof c === "string" ? c : undefined;
   }
   return undefined;
@@ -59,6 +59,18 @@ function mapError(purpose: Purpose, status: number, text: string): AuthError {
   if (purpose === "profile")
     return err(status === 401 ? "unauthorized" : "server");
   if (purpose === "logout") return err("server");
+  if (purpose === "changePassword") {
+    // The Edge Function answers { code, message }; the gateway answers 401 for a bad token.
+    const fnCode = errorCodeOf(parseJson(text), "code");
+    if (fnCode === "wrong_password") return err("wrong_password");
+    if (fnCode === "weak_password") return err("weak_password");
+    if (fnCode === "same_password") return err("same_password");
+    if (status === 401) return err("unauthorized");
+    if (status === 403) return err("banned");
+    if (status === 429) return err("rate_limited");
+    if (status === 400) return err("invalid_request");
+    return err("server");
+  }
   if (code === "invalid_credentials") return err("invalid_credentials");
   if (code === "user_banned") return err("banned");
   if (code === "over_request_rate_limit") return err("rate_limited");
@@ -189,6 +201,40 @@ export function createGoTrueClient(opts: GoTrueClientOptions): AuthClient {
         throw new AuthError("server", "bad profile");
       const profile: ProfileRow = { role: row.role, active: row.active };
       return profile;
+    },
+    async changePassword(accessToken, currentPassword, newPassword) {
+      const text = await request(
+        "changePassword",
+        "POST",
+        "/functions/v1/change-password",
+        {
+          bearer: accessToken,
+          body: {
+            current_password: currentPassword,
+            new_password: newPassword,
+          },
+        },
+      );
+      const b = parseJson(text) as
+        | { changed?: unknown; session?: Record<string, unknown> | null }
+        | undefined;
+      if (b?.changed !== true)
+        throw new AuthError("server", "changePassword: unexpected answer");
+      const s = b.session;
+      if (
+        s &&
+        typeof s.access_token === "string" &&
+        typeof s.refresh_token === "string" &&
+        typeof s.expires_at === "number"
+      )
+        return {
+          session: {
+            accessToken: s.access_token,
+            refreshToken: s.refresh_token,
+            expiresAt: s.expires_at,
+          },
+        };
+      return { session: null };
     },
     async signOut(accessToken) {
       await request("logout", "POST", "/auth/v1/logout?scope=local", {

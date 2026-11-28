@@ -24,6 +24,17 @@ export interface AuthClient {
   /** null means there is no profile row. */
   fetchProfile(accessToken: string, userId: string): Promise<ProfileRow | null>;
   signOut(accessToken: string): Promise<void>;
+  /**
+   * The signed-in user changes their own password (Edge Function `change-password`, #71). The
+   * server checks the current password and ends every other session of the user. `session` is a
+   * fresh set of tokens for this phone, or null when the server could not make one (the tokens
+   * this phone holds are then still valid).
+   */
+  changePassword(
+    accessToken: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ session: Omit<AuthTokens, "userId" | "email"> | null }>;
 }
 
 export type AuthErrorKind =
@@ -35,6 +46,9 @@ export type AuthErrorKind =
   | "invalid_request"
   | "session_ended"
   | "unauthorized"
+  | "wrong_password"
+  | "weak_password"
+  | "same_password"
   | "server";
 
 export class AuthError extends Error {

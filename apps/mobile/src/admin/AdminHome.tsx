@@ -2,6 +2,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuthState } from "../auth/provider";
+import { ChangePasswordButton } from "../auth/ChangePasswordButton";
 import { SignOutButton } from "../auth/SignOutButton";
 import { MIN_TOUCH, styles as ui } from "../auth/ui";
 import { AdminScreen } from "./AdminScreen";
@@ -62,6 +63,7 @@ export function AdminHome() {
           );
         })}
       </View>
+      <ChangePasswordButton />
       <SignOutButton />
     </AdminScreen>
   );

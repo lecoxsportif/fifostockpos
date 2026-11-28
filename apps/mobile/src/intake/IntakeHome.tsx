@@ -2,6 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { useAuthState } from "../auth/provider";
+import { ChangePasswordButton } from "../auth/ChangePasswordButton";
 import { SignOutButton } from "../auth/SignOutButton";
 import { Button, Heading, MIN_TOUCH, styles } from "../auth/ui";
 import { usePendingSummary } from "./usePendingSummary";
@@ -113,6 +114,7 @@ export function IntakeHome() {
           </Text>
         </Pressable>
       ) : null}
+      <ChangePasswordButton />
       <SignOutButton />
     </ScrollView>
   );

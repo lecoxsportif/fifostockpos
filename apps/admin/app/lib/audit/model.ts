@@ -16,6 +16,7 @@ export const AUDIT_ACTIONS = [
   "item_updated",
   "item_deactivated",
   "item_reactivated",
+  "user_password_changed",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -33,6 +34,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   item_updated: "Edited item",
   item_deactivated: "Deactivated item",
   item_reactivated: "Reactivated item",
+  user_password_changed: "Changed password",
 };
 
 /** The words of an action; an action this app does not know is shown as the server wrote it. */

@@ -130,6 +130,7 @@ describe("A. screen content", () => {
       "Melchior",
       "Makola",
       "My submissions",
+      "Change password",
       "Sign out",
     ]);
     expect(screen.getByText("Scan a barcode at a retail store")).toBeTruthy();
@@ -278,7 +279,7 @@ describe("C. role guard", () => {
   ] as const)("C: the %s home has only Sign out", async (_n, a, title) => {
     await mountAs(a, undefined, "/");
     await screen.findByText(title);
-    expect(buttons()).toEqual(["Sign out"]);
+    expect(buttons()).toEqual(["Change password", "Sign out"]);
     for (const t of ["Melchior", "Makola", "My submissions"])
       expect(screen.queryByText(t)).toBeNull();
   });
@@ -425,6 +426,7 @@ describe("E. failed uploads line", () => {
       "Melchior",
       "Makola",
       "My submissions",
+      "Change password",
       "Sign out",
     ]);
     expect(screen.queryByRole("alert")).toBeNull();

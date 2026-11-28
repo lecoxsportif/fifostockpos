@@ -240,6 +240,7 @@ const tileNames = () =>
       (l) =>
         ![
           "Sign out",
+          "Change password",
           "Scan barcode",
           "Clear search",
           "Close shift",
@@ -252,6 +253,7 @@ const isTile = (n: { props: Record<string, unknown> }) =>
   n.props.accessibilityRole === "button" &&
   ![
     "Sign out",
+    "Change password",
     "Scan barcode",
     "Clear search",
     "Close shift",

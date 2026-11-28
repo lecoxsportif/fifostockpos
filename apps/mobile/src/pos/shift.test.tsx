@@ -346,6 +346,7 @@ describe("B. gate", () => {
     expect(texts).toEqual([
       "POS home",
       `Signed in as ${ACCOUNTS.cashier.email}`,
+      "Change password",
       "Sign out",
       "Open a shift",
       "Opening float (GHS)",
@@ -361,7 +362,7 @@ describe("B. gate", () => {
     expect(input.props.value).toBe("");
     expect(screen.queryByLabelText("Search items")).toBeNull();
     expect(screen.queryByText(/^Cart:/)).toBeNull();
-    expect(buttons()).toEqual(["Sign out", "Open shift"]);
+    expect(buttons()).toEqual(["Change password", "Sign out", "Open shift"]);
     blind();
   });
 

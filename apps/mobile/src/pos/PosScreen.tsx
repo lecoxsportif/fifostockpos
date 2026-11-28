@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FlatList, StyleSheet, Text, TextInput, View } from "react-native";
 import { useAuthState, useDataLayer } from "../auth/provider";
+import { ChangePasswordButton } from "../auth/ChangePasswordButton";
 import { SignOutButton } from "../auth/SignOutButton";
 import { Alert, Button, Heading, styles } from "../auth/ui";
 import { BarcodeScanner } from "../components/BarcodeScanner";
@@ -29,6 +30,7 @@ export function PosScreen() {
     <View style={local.header}>
       <Heading>POS home</Heading>
       <Text style={styles.sub}>{`Signed in as ${email}`}</Text>
+      <ChangePasswordButton />
       <SignOutButton />
     </View>
   );

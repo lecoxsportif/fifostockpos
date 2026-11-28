@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireAdmin } from "../lib/auth/access";
 import { SignOutButton } from "../lib/auth/sign-out-button";
@@ -15,6 +16,7 @@ export default async function DashboardLayout({
       <header className="no-print">
         <MainNav />
         {email && <p>{email}</p>}
+        <Link href="/account">Change password</Link>
         <SignOutButton />
       </header>
       {children}

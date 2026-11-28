@@ -86,6 +86,9 @@ describe("deploy-production workflow", () => {
     expect(jobs.production).toMatch(/supabase db push --remote\b/);
     expect(text).not.toMatch(/--include-seed|db reset|--linked/);
     expect(jobs.production).toMatch(/supabase functions deploy admin-users\b/);
+    expect(jobs.production).toMatch(
+      /supabase functions deploy change-password\b/,
+    );
     expect(text).not.toMatch(/functions deploy photo-integrity/);
   });
 

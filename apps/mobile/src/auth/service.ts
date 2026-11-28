@@ -40,6 +40,15 @@ export interface AuthServiceOptions {
 
 export type SignInResult = { ok: true } | { ok: false; message: string };
 
+export type ChangePasswordResult =
+  | { ok: true }
+  | {
+      ok: false;
+      /** The typed current password was refused: the screen clears its fields. */
+      wrongCurrent: boolean;
+      message: string;
+    };
+
 export type SignOutResult =
   | { kind: "done" }
   | { kind: "blocked"; message: string }
@@ -58,6 +67,12 @@ export interface AuthService {
   startBackground(): Promise<void>;
   signIn(email: string, password: string): Promise<SignInResult>;
   signOut(opts?: { discardPending?: boolean }): Promise<SignOutResult>;
+  /**
+   * The signed-in user changes their own password (#71). Needs a connection; changes nothing
+   * locally unless the server accepted it, then keeps this phone signed in with the fresh tokens.
+   * Local data and the upload queue are never touched.
+   */
+  changePassword(current: string, next: string): Promise<ChangePasswordResult>;
   refreshProfile(): Promise<ProfileRefreshResult>;
   /** The app came back to the foreground (throttled). */
   onForeground(): Promise<void>;
@@ -168,6 +183,33 @@ function signInMessage(e: unknown): string {
   return MSG.generic;
 }
 
+function changePasswordFailure(e: unknown): ChangePasswordResult {
+  const failed = (message: string): ChangePasswordResult => ({
+    ok: false,
+    wrongCurrent: false,
+    message,
+  });
+  if (!(e instanceof AuthError)) return failed(MSG.changePasswordFailed);
+  switch (e.kind) {
+    case "wrong_password":
+      return {
+        ok: false,
+        wrongCurrent: true,
+        message: MSG.wrongCurrentPassword,
+      };
+    case "weak_password":
+      return failed(MSG.shortPassword);
+    case "same_password":
+      return failed(MSG.samePassword);
+    case "offline":
+      return failed(MSG.offlineChangePassword);
+    case "rate_limited":
+      return failed(MSG.rateLimited);
+    default:
+      return failed(MSG.changePasswordFailed);
+  }
+}
+
 export function createAuthService(opts: AuthServiceOptions): AuthService {
   const { client, store } = opts;
   const now = opts.now ?? Date.now;
@@ -181,6 +223,7 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
   let profileInflight: Promise<ProfileRefreshResult> | null = null;
   let signInInflight: Promise<SignInResult> | null = null;
   let signOutInflight: Promise<SignOutResult> | null = null;
+  let changePasswordInflight: Promise<ChangePasswordResult> | null = null;
   let lastForegroundRefresh = Number.NEGATIVE_INFINITY;
   const listeners = new Set<() => void>();
 
@@ -492,6 +535,57 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     return { kind: "done" };
   }
 
+  async function doChangePassword(
+    current: string,
+    next: string,
+  ): Promise<ChangePasswordResult> {
+    const who = tokens;
+    if (!who) return changePasswordFailure(new Error("Signed out"));
+    // A refresh in flight would store tokens of the session this change ends.
+    if (refreshInflight) await refreshInflight.catch(() => undefined);
+    let answer: Awaited<ReturnType<AuthClient["changePassword"]>>;
+    try {
+      try {
+        answer = await client.changePassword(
+          await getAccessToken(),
+          current,
+          next,
+        );
+      } catch (e) {
+        if (!(e instanceof AuthError && e.kind === "unauthorized")) throw e;
+        await refreshTokens();
+        answer = await client.changePassword(
+          await getAccessToken(),
+          current,
+          next,
+        );
+      }
+    } catch (e) {
+      if (e instanceof AuthError && e.kind === "unauthorized") {
+        if (tokens?.userId === who.userId) await endSession(MSG.sessionEnded);
+        return changePasswordFailure(e);
+      }
+      return changePasswordFailure(e);
+    }
+    // The password has changed. The server ended every other session, so this phone must hold
+    // the fresh tokens (without them the ones it has stay valid).
+    if (answer.session && tokens?.userId === who.userId) {
+      const fresh: AuthTokens = {
+        ...answer.session,
+        userId: who.userId,
+        email: who.email,
+      };
+      tokens = fresh;
+      try {
+        await store.setItem(SESSION_KEY, JSON.stringify(fresh));
+      } catch {
+        // The stored tokens are now ended ones: sign in again instead of failing later.
+        await endSession(MSG.passwordChangedSignIn);
+      }
+    }
+    return { ok: true };
+  }
+
   const once = <T>(
     get: () => Promise<T> | null,
     set: (p: Promise<T> | null) => void,
@@ -535,6 +629,16 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
         (p) => (signOutInflight = p),
         () => doSignOut(o),
       ),
+    changePassword: (current, next) => {
+      if (changePasswordInflight) return changePasswordInflight;
+      const run = doChangePassword(current, next);
+      changePasswordInflight = run;
+      const clear = () => {
+        if (changePasswordInflight === run) changePasswordInflight = null;
+      };
+      run.then(clear, clear);
+      return run;
+    },
     refreshProfile,
     async onForeground() {
       if (state.status !== "signedIn") return;

@@ -364,6 +364,7 @@ describe("filter by action", () => {
       "Edited item",
       "Deactivated item",
       "Reactivated item",
+      "Changed password",
     ]);
     expect(
       within(screen.getByRole("radio", { name: "All" })).getByText("✓ All"),

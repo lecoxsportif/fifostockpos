@@ -86,5 +86,8 @@ jobs:
       - name: Deploy the admin-users Edge Function
         run: supabase functions deploy admin-users --yes
 
+      - name: Deploy the change-password Edge Function
+        run: supabase functions deploy change-password --yes
+
       - name: Migration history after the deploy
         run: supabase migration list --remote

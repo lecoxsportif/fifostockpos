@@ -46,7 +46,7 @@ describe("auditPath", () => {
 });
 
 describe("labels", () => {
-  it("has words for all twelve actions", () => {
+  it("has words for all thirteen actions", () => {
     expect(AUDIT_ACTIONS.map(actionLabel)).toEqual([
       "Approved submission",
       "Rejected submission",
@@ -60,7 +60,19 @@ describe("labels", () => {
       "Edited item",
       "Deactivated item",
       "Reactivated item",
+      "Changed password",
     ]);
+  });
+  it("shows a password change as Changed password on the user, with no field lines", () => {
+    const r = row({
+      action: "user_password_changed",
+      targetType: "user",
+      targetEmail: "cashier@example.com",
+      actorEmail: "cashier@example.com",
+    });
+    expect(actionLabel(r.action)).toBe("Changed password");
+    expect(targetLabel(r)).toBe("User cashier@example.com");
+    expect(fieldLines(r.after)).toEqual([]);
   });
   it("names an item target by its name, or by 8 characters of the id without one", () => {
     expect(

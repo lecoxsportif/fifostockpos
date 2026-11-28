@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2866);
+select plan(2879);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -608,7 +608,8 @@ insert into m_funcs values
   ('low_stock_batches_changed', false, false), ('low_stock_items_changed', false, false),
   ('low_stock_flush', false, false),
   ('report_email_data', false, false), ('report_email_dispatch', false, false),
-  ('audit_items_insert', false, false), ('audit_items_update', false, false);
+  ('audit_items_insert', false, false), ('audit_items_update', false, false),
+  ('audit_password_changed', false, false);
 
 -- Function behaviour per principal. Non-admins (and service_role, no user) get 42501 from the
 -- function itself before any id lookup, so an unknown id still gives 42501 and not P0002.
@@ -814,6 +815,12 @@ select pg_temp.f('audit_write', 'execute',
   $q$select public.audit_write('00000000-0000-0000-0000-0000000000a1', 'flag_resolved', 'flag', gen_random_uuid(), null, '{}')$q$,
   'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 insert into ovr values ('audit_write', 'execute', 'service_role', 'PF');
+
+-- Self-service password change (#71). Execute for service_role only (the Edge Function); the
+-- owner and service_role audit the active Admin a1.
+select pg_temp.f('audit_password_changed', 'execute',
+  $q$select public.audit_password_changed('00000000-0000-0000-0000-0000000000a1')$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 
 -- Merge duplicate items (#58): an active Admin merges item 2 into item 1 (rolled back like every
 -- cell); everyone else gets 42501 from the function, anon from the missing grant.

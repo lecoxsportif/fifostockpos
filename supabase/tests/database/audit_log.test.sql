@@ -142,8 +142,8 @@ select ok((select indexdef from pg_indexes where schemaname = 'public' and table
 select is_empty($$ select 1 from public.audit_log where false $$, 'audit_log can be queried by the owner');
 select is((select pg_get_constraintdef(oid) from pg_constraint
   where conrelid = 'public.audit_log'::regclass and conname = 'audit_log_action_check'),
-  $$CHECK ((action = ANY (ARRAY['submission_approved'::text, 'submission_rejected'::text, 'stock_adjusted'::text, 'flag_resolved'::text, 'user_created'::text, 'user_role_changed'::text, 'user_deactivated'::text, 'user_reactivated'::text, 'items_merged'::text, 'item_created'::text, 'item_updated'::text, 'item_deactivated'::text, 'item_reactivated'::text])))$$,
-  'the action check lists exactly the thirteen actions');
+  $$CHECK ((action = ANY (ARRAY['submission_approved'::text, 'submission_rejected'::text, 'stock_adjusted'::text, 'flag_resolved'::text, 'user_created'::text, 'user_role_changed'::text, 'user_deactivated'::text, 'user_reactivated'::text, 'items_merged'::text, 'item_created'::text, 'item_updated'::text, 'item_deactivated'::text, 'item_reactivated'::text, 'user_password_changed'::text])))$$,
+  'the action check lists exactly the fourteen actions');
 select throws_ok($$insert into public.audit_log (actor_id, action, target_type, target_id, after)
   values (gen_random_uuid(), 'price_set', 'batch', gen_random_uuid(), '{}')$$,
   '23514', null, 'an unknown action is refused');

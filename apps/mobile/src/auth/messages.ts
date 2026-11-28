@@ -16,4 +16,15 @@ export const MSG = {
   signOutFailed: "Could not sign out. Try again.",
   checkOffline: "You need an internet connection to check",
   checkFailed: "Could not check. Try again",
+  enterCurrentPassword: "Enter your current password",
+  enterNewPassword: "Enter a new password",
+  shortPassword: "Use at least 8 characters",
+  passwordMismatch: "The two passwords do not match",
+  samePassword: "Choose a different password",
+  wrongCurrentPassword: "Current password is wrong",
+  offlineChangePassword:
+    "You need an internet connection to change your password.",
+  changePasswordFailed: "Could not change the password. Try again.",
+  passwordChanged: "Password changed",
+  passwordChangedSignIn: "Your password was changed. Sign in again.",
 } as const;

@@ -186,8 +186,9 @@ describe("the audit list", () => {
       "Edited item",
       "Deactivated item",
       "Reactivated item",
+      "Changed password",
     ]);
-    expect(AUDIT_ACTIONS).toHaveLength(13);
+    expect(AUDIT_ACTIONS).toHaveLength(14);
     fireEvent.change(screen.getByLabelText("Action"), {
       target: { value: "flag_resolved" },
     });

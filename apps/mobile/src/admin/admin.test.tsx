@@ -169,7 +169,7 @@ describe("B. Admin home and navigation", () => {
         StyleSheet.flatten(l.props.style).minHeight,
       ).toBeGreaterThanOrEqual(48);
     }
-    expect(buttons()).toEqual(["Sign out"]);
+    expect(buttons()).toEqual(["Change password", "Sign out"]);
   });
 
   it("B6: no sync header and no other home's texts", async () => {

@@ -30,7 +30,7 @@ The environment must have a required reviewer (the approval), set in GitHub by t
 1. Merge to `master`. The push starts `Deploy production`.
 2. The workflow runs, on that commit: lint, typecheck, `pnpm test` on the Node matrix, the secret scan and the `test:db` job (pgTAP and `pnpm test:schema` on a local Supabase stack in the runner), all from `ci.yml`, which the deploy workflow reuses (it shows as `ci / test:db`). If any of them fails, the `production` job never starts.
 3. The `production` job waits for approval. The reviewer opens the run in the Actions tab, checks the commit, and approves.
-4. After approval it links the project, runs `supabase db push --remote --yes --skip-vault`, then `supabase functions deploy admin-users --yes` and prints `supabase migration list --remote`.
+4. After approval it links the project, runs `supabase db push --remote --yes --skip-vault`, then `supabase functions deploy admin-users --yes` and `supabase functions deploy change-password --yes` and prints `supabase migration list --remote`.
 5. Confirm: `supabase migration list --remote` (run locally after `supabase link`) shows every local migration with a matching remote column. **Not verified locally, owner to verify.**
 
 Things to know:
@@ -75,7 +75,7 @@ Done once by the owner from #186. The Supabase project is created in the dashboa
 
    Local result: HTTP 422 `signup_disabled`. For the hosted project: **Not verified locally, owner to verify.**
 
-3. Approve the first deploy run, so the migrations and the `admin-users` function reach the project.
+3. Approve the first deploy run, so the migrations and the `admin-users` and `change-password` functions reach the project.
 
 4. Do the first-Admin procedure below, then PowerSync, then the app configuration.
 

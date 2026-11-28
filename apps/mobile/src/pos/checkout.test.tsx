@@ -946,6 +946,7 @@ describe("E. sales are final", () => {
     expect(files).toEqual([
       "_layout.tsx",
       "pos/cart.tsx",
+      "pos/change-password.tsx",
       "pos/close-shift.tsx",
       "pos/index.tsx",
       "pos/sales/[saleId].tsx",

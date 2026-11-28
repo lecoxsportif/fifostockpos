@@ -54,6 +54,7 @@ describe("the dashboard pages", () => {
         "./users/new/page.tsx",
         "./users/[id]/page.tsx",
         "./audit/[id]/page.tsx",
+        "./account/page.tsx",
         ...NAV_ITEMS.map((i) => `.${i.href}/page.tsx`),
       ].sort(),
     );
@@ -173,6 +174,18 @@ describe("the dashboard layout", () => {
       screen.getByRole("button", { name: "Sign out" }),
     ).toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+
+  it("has a Change password link to the Account page next to Sign out, outside the Main navigation", async () => {
+    await renderLayout();
+    const link = screen.getByRole("link", { name: "Change password" });
+    expect(link).toHaveAttribute("href", "/account");
+    expect(
+      within(screen.getByRole("navigation", { name: "Main" })).queryByRole(
+        "link",
+        { name: "Change password" },
+      ),
+    ).toBeNull();
   });
 
   it("hides the email but not the page when there is none", async () => {

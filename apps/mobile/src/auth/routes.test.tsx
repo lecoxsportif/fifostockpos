@@ -316,8 +316,14 @@ describe("D. landing screen per role", () => {
         screen.getAllByRole("button").map((b) => b.props.accessibilityLabel),
       ).toEqual(
         role === "buyer"
-          ? ["Melchior", "Makola", "My submissions", "Sign out"]
-          : ["Sign out"],
+          ? [
+              "Melchior",
+              "Makola",
+              "My submissions",
+              "Change password",
+              "Sign out",
+            ]
+          : ["Change password", "Sign out"],
       );
     },
   );
