@@ -14,12 +14,12 @@ This document is the protocol only. Nothing in it has been run on a phone yet: e
 
 ### Do these first
 
-- The development build is installed on the phone: #85 (Expo dev build on Android) and #188 (build, install and update on a real phone, steps in [`mobile-builds.md`](mobile-builds.md)). Part of this test cannot start before both are done.
+- The development build is installed on the phone: build it locally with the steps in the README section [Android dev build](../README.md#android-dev-build-85) (owner-verified in #85), or install a `preview` build (#188, steps in [`mobile-builds.md`](mobile-builds.md)). Part of this test cannot start before both are done.
 - Use the `development` build ("FIFO Stock & POS (Dev)", package `com.fifostockpos.mobile.dev`). In the commands below this package name is used. If you test a `preview` build instead, use `com.fifostockpos.mobile.preview` and the app name "FIFO Stock & POS (Preview)".
 
 ### Which backend
 
-- Local stack (the default for this test): the laptop runs `supabase start` and the app, on the same network as the phone. `10.0.2.2` works for emulators only, so a real phone needs the laptop's network address in the development build's settings. Setting that up is part of #85.
+- Local stack (the default for this test): the laptop runs `supabase start` and the app, on the same network as the phone. `10.0.2.2` works for emulators only, so a real phone needs the laptop's network address in the development build's settings. How to set the addresses before the build is in the README section [Android dev build](../README.md#android-dev-build-85).
 - Or a preview build against a real backend, after #186.
 - The scanner checks work with no backend at all; the checks that open a screen need to sign in, so they need one.
 

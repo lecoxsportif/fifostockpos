@@ -50,7 +50,33 @@ pnpm --filter mobile test       # mobile tests (Jest and React Native Testing Li
 pnpm --filter mobile start      # start the Expo dev server
 ```
 
-Running the app on an Android emulator or device needs a dev build. See #85 for the steps.
+### Android dev build (#85)
+
+The app uses native modules (op-sqlite, PowerSync, expo-camera, expo-notifications), so it does not run in Expo Go. Build and install a development build ("FIFO Stock & POS (Dev)", package `com.fifostockpos.mobile.dev`) instead. Nothing here has been run on a device by the agent; the owner confirms it (#85).
+
+Prerequisites:
+
+- Node.js and pnpm as under Requirements, and `pnpm install` done at the repository root
+- [Android Studio](https://developer.android.com/studio) with the Android SDK and platform tools, and either an emulator (a virtual device from Device Manager) or a phone with USB debugging on (`adb devices` must list it)
+- A JDK as the Expo docs require (JDK 17; the one bundled with Android Studio works), with `JAVA_HOME` set
+- `ANDROID_HOME` set to the Android SDK folder, and its `platform-tools` folder on `PATH`
+- No Expo account is needed for the local build
+
+Steps (the local build is the default route):
+
+1. Set the three backend variables before the build and before Metro starts. Expo inlines `EXPO_PUBLIC_*` values when it bundles, so a changed value needs a Metro restart. Put them in the shell or in `apps/mobile/.env.local` (never commit keys):
+   - `EXPO_PUBLIC_SUPABASE_URL`, for example `http://10.0.2.2:54321`
+   - `EXPO_PUBLIC_SUPABASE_ANON_KEY`, the anon key from `supabase status`
+   - `EXPO_PUBLIC_POWERSYNC_URL`, for example `http://10.0.2.2:8080` (`pnpm powersync:start`)
+
+   An emulator reaches the laptop as `10.0.2.2`. A real phone cannot, so use the laptop's network address (same Wi-Fi as the phone) instead. The app stops at start if one of the three is missing.
+
+2. Start the local backend if you use it: `supabase start`.
+3. Build and install the dev build from `apps/mobile`: `npx expo run:android`. It generates the untracked `android` folder, builds a debug APK, installs it on the running emulator or the connected phone and starts Metro. With no `APP_VARIANT` set, the app is the `development` variant.
+4. Later runs: start Metro with `pnpm --filter mobile start`, then open the installed "FIFO Stock & POS (Dev)" app. It loads the JavaScript from Metro. An emulator reaches Metro on its own. A phone on USB needs `adb reverse tcp:8081 tcp:8081`, or the same network as the laptop. Rebuild with `npx expo run:android` only after a native change (a new plugin or native dependency).
+5. The first screen is the sign-in screen with the heading "FIFO Stock & POS". A development build prints one `[backend] variant=development ...` line with the hosts (never a key).
+
+Optional, EAS: `npx eas-cli build --platform android --profile development` uses the `development` profile in `apps/mobile/eas.json` (`developmentClient: true`). It needs the owner's Expo account (#188) and `expo-dev-client`, which is NOT added to `apps/mobile/package.json` (decision on #85: no new dependency now). Until it is added, that profile is not usable and only the local build above is supported.
 
 Expo SDK 58 needs a supported Node version, see the Node.js line under Requirements.
 
