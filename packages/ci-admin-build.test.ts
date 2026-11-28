@@ -39,4 +39,10 @@ describe("ci.yml admin dashboard gate", () => {
     // The test:db job (#56) runs a local stack and needs no key either
     expect(ci).not.toMatch(/SUPABASE_\w*\s*:|\b(secrets|vars)\./i);
   });
+
+  it("raises the Node heap for the Test step so the mobile suite does not run out of memory (#201)", () => {
+    expect(ci).toMatch(
+      /- name: Test\s*\r?\n\s+env:\s*\r?\n\s+NODE_OPTIONS: --max-old-space-size=6144\s*\r?\n\s+run: pnpm test\s*\r?\n/,
+    );
+  });
 });

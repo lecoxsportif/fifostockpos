@@ -47,7 +47,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # #201: a 4-core runner resolves jest --maxWorkers=25% to 1 worker, so the whole mobile
+      # suite runs in one process and hit Node's ~2 GB default heap (OOM, exit 134). The runner has ~16 GB.
       - name: Test
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm test
 
       - name: Build admin dashboard
