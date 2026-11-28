@@ -69,7 +69,7 @@ Offline phones: a phone with no connection keeps running its old version until i
 ## Lost or stolen phone
 
 1. Deactivate the user in the Admin screen (#44). This stops sync and sign-in for that person.
-2. What this does not cover: records that were not yet uploaded stay on the phone until it connects or the app signs out. There is no remote wipe (#77). Recovering a phone that holds another user's unsent records is #133.
+2. What this does not cover: records that were not yet uploaded stay on the phone until it connects or the app signs out. There is no remote wipe; it was decided not to build one (#77), so rely on deactivating the user and the hardening checklist below. Recovering a phone that holds another user's unsent records is #133.
 
 ## Hardening a till phone
 
@@ -82,7 +82,7 @@ Offline phones: a phone with no connection keeps running its old version until i
 - [ ] System updates kept up to date
 - [ ] No other apps installed
 
-Blocking other app installs by policy needs a managed device (#77). Until then, do the checklist by hand on each phone and review it now and then.
+Blocking other app installs by policy would need a managed device; it was decided not to build device management (#77). Do the checklist by hand on each phone and review it now and then.
 
 ## iOS (optional)
 
