@@ -20,6 +20,7 @@
 - Admin refund of a sale from another shift or cashier: not built, decided 2026-11-27 (#70, option A). The Admin pays the customer from their own cash or the safe, not a cashier's drawer, adds the stock back with a manual stock adjustment (or writes it off if damaged), and notes the sale in the reason. Revisit at about three such refunds a month.
 - Admin edit of a pending submission's quantity or cost: not built, decided 2026-11-28 (#72, option A). The Admin rejects with the correct figure in the reason and the buyer resubmits; a quantity error found after approval is fixed with a stock adjustment. Revisit at about three typo rejections a month, or when a buyer cannot retake the photo.
 - Audit log export: not built, decided 2026-11-28 (#73, option A). The Admin reviews the log on the Audit screens (action filter, detail page). Revisit when an outside reviewer asks for a file, or at about 1,000 entries; export would then be web-only CSV of the filtered view with a date range and a row cap.
+- Selling out-of-stock items (backorder): not built, decided 2026-11-28 (#74, option A). A zero-stock item cannot be sold at the till; the Admin approves the pending purchase or does a stock adjustment first, then the cashier sells normally. Offline oversell on sync keeps working as today and is reviewed through the `oversell` flag. Revisit when cashiers regularly hold stock the system cannot show and the Admin cannot be reached in time.
 
 ---
 
