@@ -18,6 +18,7 @@
 - Split payments: not built, decided 2026-11-27 (#68, option A). A customer paying with two methods is rung as two sales. Revisit when a customer type or sale volume makes the two-sale workaround a real problem.
 - Shift handover: not built, decided 2026-11-27 (#69, option A). A cashier closes the shift with a blind count and the next cashier opens a new shift; the Admin compares the counted cash with the next opening float. Revisit when shifts change hands 3+ times a day or a drawer is shared by two cashiers at once.
 - Admin refund of a sale from another shift or cashier: not built, decided 2026-11-27 (#70, option A). The Admin pays the customer from their own cash or the safe, not a cashier's drawer, adds the stock back with a manual stock adjustment (or writes it off if damaged), and notes the sale in the reason. Revisit at about three such refunds a month.
+- Admin edit of a pending submission's quantity or cost: not built, decided 2026-11-28 (#72, option A). The Admin rejects with the correct figure in the reason and the buyer resubmits; a quantity error found after approval is fixed with a stock adjustment. Revisit at about three typo rejections a month, or when a buyer cannot retake the photo.
 
 ---
 
