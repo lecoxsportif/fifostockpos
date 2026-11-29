@@ -37,6 +37,24 @@ describe("install-actionlint action", () => {
     expect(action).toContain("sha256sum --check");
   });
 
+  it("saves the tarball under its release name so the log shows <name>: OK", () => {
+    const name = "actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz";
+    expect(action).toContain(`curl -fsSL -o "${name}"`);
+    expect(action).toContain(`${name}" | sha256sum --check -`);
+    expect(action).not.toMatch(/actionlint\.tar\.gz/);
+    // the check comes before extraction
+    expect(action.indexOf("sha256sum --check")).toBeLessThan(
+      action.indexOf("tar -xzf"),
+    );
+  });
+
+  it("prints the installed version in a step after the install", () => {
+    expect(action).toMatch(/^ {6}run: actionlint -version$/m);
+    expect(action.indexOf("tar -xzf")).toBeLessThan(
+      action.indexOf("actionlint -version"),
+    );
+  });
+
   it("is the only place the version and checksum appear", () => {
     const version = /ACTIONLINT_VERSION: "(\d+\.\d+\.\d+)"/.exec(action)![1]!;
     const sha = /ACTIONLINT_SHA256: "([0-9a-f]{64})"/.exec(action)![1]!;
