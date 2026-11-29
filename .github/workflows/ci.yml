@@ -119,3 +119,21 @@ jobs:
             docker logs --tail 200 "$c" 2>&1 || true
             echo "::endgroup::"
           done
+
+  # Lints every file in .github/workflows/ (unknown keys, bad ${{ }} expressions, wrong action
+  # inputs, shellcheck on run: steps) with default settings (#93). Runs on every push and pull
+  # request, and on a production deploy because deploy-production.yml reuses this file.
+  # Version and SHA-256 are pinned in the local action.
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/install-actionlint
+
+      - name: Lint workflows
+        run: actionlint

@@ -181,6 +181,18 @@ If a file is saved with the wrong settings, `pnpm format` fixes it and `pnpm lin
 
 `.github/workflows/ci.yml` runs on every push and pull request. It installs dependencies with pnpm (store cached) on a Node matrix, then runs `pnpm lint`, `pnpm typecheck` and `pnpm test` as separate steps on each entry. The matrix is `22.13.0` (lower bound of `engines`), the version in `.nvmrc` (the pinned version, shown as `check (.nvmrc)`) and `26` (the `>=26` branch of `engines`). Only the `.nvmrc` entry follows `.nvmrc`; the other two follow `engines` in the root `package.json`. The jobs run independently, so one failing Node version does not cancel the others. A `test:db` job (one run, not one per Node version; no secret, so a pull request from a fork runs it) installs the pinned Supabase CLI, starts a local stack with `supabase start` (migrations plus `supabase/seed.sql`), then runs `pnpm test:db` and `pnpm test:schema`; when a step fails it prints `supabase status` and the container logs. The CLI version and SHA-256 are pinned once, in `.github/actions/install-supabase-cli/action.yml`. A `secret scan` job in the same file runs `node scripts/secret-scan.mjs` over the tracked files (private keys, `postgres://` URLs with a password, `sb_secret_` keys, `service_role` JWTs; the allow-list of published local values is in the script). `.github/workflows/deploy-production.yml` deploys the backend to production: on a push to `master` it reuses all of these checks (`ci.yml`, including the `test:db` job, so pgTAP runs once per push), then waits for approval on the `production` environment before applying migrations and deploying the `admin-users` function; a manual run on any branch is a dry run on a local stack that never touches production. `.github/workflows/production-health.yml` probes the hosted backend (Auth, REST, the Edge Functions) and PowerSync every hour (schedule and manual run only, no secret, no `production` environment) and opens a `production-alert` issue when a probe fails; it does nothing until three `MONITOR_*` repository variables are set, see "Production monitoring" in [`_docs/deploy.md`](_docs/deploy.md). See [`_docs/deploy.md`](_docs/deploy.md) and [`_docs/restore.md`](_docs/restore.md).
 
+### Linting workflow files (actionlint, #93)
+
+A job named `actionlint` in `ci.yml` runs `actionlint` (default settings) on every push and pull request, so also on a production deploy, which reuses `ci.yml`. It installs the pinned release through `.github/actions/install-actionlint/action.yml`, which holds the version and the SHA-256 of the Linux amd64 tarball (the only place they are written; to upgrade, change both there from the release's `checksums.txt`). actionlint is not a repo dependency and is not part of `pnpm lint`, `pnpm typecheck` or `pnpm test`.
+
+Locally, run `actionlint` from the repo root after editing a file in `.github/workflows/`; it finds every `.yml` and `.yaml` there and exits 0 with no output when all is well. If `actionlint` is not found, install version 1.7.12 (the local version should match the CI pin):
+
+- Windows: `winget install rhysd.actionlint`
+- macOS: `brew install actionlint`
+- Linux: the release tarball from `https://github.com/rhysd/actionlint/releases/tag/v1.7.12`, or `go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`
+
+Check with `actionlint -version`. actionlint does not lint `action.yml` files under `.github/actions/` (#226). Local shellcheck is optional (`winget install koalaman.shellcheck`, `brew install shellcheck`); without it a local run skips the checks of `run:` steps. CI has shellcheck on `ubuntu-latest` and is the authority.
+
 ## Reviewing the Node version
 
 The pinned Node version is reviewed on these triggers, so it does not go stale:

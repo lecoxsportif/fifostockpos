@@ -10,6 +10,7 @@ Rules
 
 - Dependencies are added to the relevant workspace `package.json`. Do not
   add one without asking
+- When you edit a file in `.github/workflows/`, run `actionlint` (install steps: README, CI section)
 
 Documents
 
