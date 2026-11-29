@@ -44,8 +44,14 @@ export const PurchaseSubmissionSchema = z
     /** Required when status is rejected. */
     rejectionReason: z.string().trim().min(1).optional(), // DB: rejection_reason
     capturedAt: IsoTimestampSchema, // DB: captured_at (device capture time)
-    gpsLatitude: z.number().min(-90).max(90), // DB: gps_latitude
-    gpsLongitude: z.number().min(-180).max(180), // DB: gps_longitude
+    /**
+     * GPS is optional because the buyer may refuse location permission, and
+     * the table accepts a row without it. The two fields are both-or-neither
+     * (table rule purchase_submissions_gps_both_or_neither). Omitted means
+     * undefined, never null.
+     */
+    gpsLatitude: z.number().min(-90).max(90).optional(), // DB: gps_latitude
+    gpsLongitude: z.number().min(-180).max(180).optional(), // DB: gps_longitude
   })
   .superRefine((s, ctx) => {
     if (s.mode === "makola") {
@@ -75,6 +81,28 @@ export const PurchaseSubmissionSchema = z
           message: "photoPath is required for makola entries",
         });
       }
+    }
+    // Both-or-neither: the issue is reported on the missing field.
+    if (s.gpsLatitude !== undefined && s.gpsLongitude === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["gpsLongitude"],
+        message: "gpsLongitude is required when gpsLatitude is given",
+      });
+    }
+    if (s.gpsLongitude !== undefined && s.gpsLatitude === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["gpsLatitude"],
+        message: "gpsLatitude is required when gpsLongitude is given",
+      });
+    }
+    if (s.status !== "rejected" && s.rejectionReason !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["rejectionReason"],
+        message: "rejectionReason is only allowed when rejected",
+      });
     }
     if (s.status === "rejected" && s.rejectionReason === undefined) {
       ctx.addIssue({

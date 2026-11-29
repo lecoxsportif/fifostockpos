@@ -210,6 +210,17 @@ describe("PurchaseSubmission", () => {
     ).toBe(true);
   });
 
+  it("rejectionReason is only allowed when status is rejected", () => {
+    for (const status of ["pending", "approved"]) {
+      for (const rejectionReason of ["Price too high", "", "   "]) {
+        expect(
+          failedFields(S, { ...melchior, status, rejectionReason }),
+        ).toEqual(["rejectionReason"]);
+      }
+      expect(S.safeParse({ ...melchior, status }).success).toBe(true);
+    }
+  });
+
   it("capture time must be an ISO timestamp", () => {
     expect(failedFields(S, { ...melchior, capturedAt: "13/11/2026" })).toEqual([
       "capturedAt",
@@ -236,6 +247,55 @@ describe("PurchaseSubmission", () => {
     expect(
       S.safeParse({ ...melchior, gpsLatitude: -90, gpsLongitude: 180 }).success,
     ).toBe(true);
+  });
+
+  it("GPS is optional: melchior and makola parse with both omitted", () => {
+    const noGps: Record<string, unknown> = { ...melchior };
+    delete noGps.gpsLatitude;
+    delete noGps.gpsLongitude;
+    expect(S.safeParse(noGps).success).toBe(true);
+    expect(
+      S.safeParse({
+        ...noGps,
+        mode: "makola",
+        totalPaid: 2000,
+        photoPath: "receipts/abc.jpg",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("GPS is both-or-neither, failing on the missing field", () => {
+    expect(failedFields(S, { ...melchior, gpsLongitude: undefined })).toEqual([
+      "gpsLongitude",
+    ]);
+    expect(failedFields(S, { ...melchior, gpsLatitude: undefined })).toEqual([
+      "gpsLatitude",
+    ]);
+  });
+
+  it("GPS rejects null, NaN and Infinity", () => {
+    expect(failedFields(S, { ...melchior, gpsLatitude: null })).toContain(
+      "gpsLatitude",
+    );
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      expect(failedFields(S, { ...melchior, gpsLatitude: bad })).toEqual([
+        "gpsLatitude",
+      ]);
+      expect(failedFields(S, { ...melchior, gpsLongitude: bad })).toEqual([
+        "gpsLongitude",
+      ]);
+    }
+  });
+
+  it("GPS accepts the boundaries", () => {
+    for (const [gpsLatitude, gpsLongitude] of [
+      [90, 180],
+      [-90, -180],
+    ]) {
+      expect(
+        S.safeParse({ ...melchior, gpsLatitude, gpsLongitude }).success,
+      ).toBe(true);
+    }
   });
 
   it("makola unit cost must equal totalPaid / quantity rounded half up", () => {

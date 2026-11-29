@@ -137,18 +137,6 @@ const exceptions: Exception[] = [
     reason: "set by the photo integrity check on the server",
   },
   {
-    name: "purchase_submissions.gps_latitude",
-    side: "both",
-    reason:
-      "nullable in the table, required in the schema; to be decided in #199",
-  },
-  {
-    name: "purchase_submissions.gps_longitude",
-    side: "both",
-    reason:
-      "nullable in the table, required in the schema; to be decided in #199",
-  },
-  {
     name: "inventory_batches.source_submission_id",
     side: "both",
     reason:
