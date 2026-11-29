@@ -206,9 +206,10 @@ These change together:
 - `.nvmrc` (the pin, currently 24)
 - `engines` in the root `package.json` (currently `^22.13.0 || ^24.3.0 || >=26`)
 - The matrix in `.github/workflows/ci.yml`: the fixed entries `22.13.0` and `26` follow `engines`; the `.nvmrc` entry follows the file automatically
+- `apps/mobile/eas.json`: the `node` field of each build profile (an exact `x.y.z`, the same in every profile, same major as `.nvmrc`)
 - The Node line under Requirements in this README, and the Continuous integration paragraph if the matrix numbers change
 
-The EAS build Node version is a further place to change once it exists, see #95. A check that the matrix and `engines` agree is the test `packages/ci-node-matrix.test.ts`, which runs as part of `pnpm test`. Automated bump proposals are not used, see the decision in `_docs/tasks.md` (#94).
+Changing `.nvmrc` without updating `apps/mobile/eas.json` is a mistake: the test `packages/eas-node-pin.test.ts` fails if any build profile has no `node`, a value that is not an exact `x.y.z`, a different major from `.nvmrc`, or a value outside `engines`. A check that the matrix and `engines` agree is the test `packages/ci-node-matrix.test.ts`. Both run as part of `pnpm test`. Automated bump proposals are not used, see the decision in `_docs/tasks.md` (#94).
 
 The Node 22 date in the triggers list was last verified on 2026-11-13 against the Node.js release schedule (`schedule.json` in https://github.com/nodejs/Release).
 

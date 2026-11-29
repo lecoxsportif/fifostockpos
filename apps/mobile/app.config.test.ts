@@ -105,11 +105,9 @@ describe("eas.json", () => {
     expect(eas.build.development.channel).toBeUndefined();
   });
 
-  it("manages version codes remotely and leaves node to #95", () => {
+  it("manages version codes remotely (node is pinned in packages/eas-node-pin.test.ts, #95)", () => {
     expect(eas.cli.appVersionSource).toBe("remote");
     expect(eas.build.production.autoIncrement).toBe(true);
-    for (const p of Object.values<object>(eas.build))
-      expect(p).not.toHaveProperty("node");
   });
 
   it("holds no URL, key or secret", () => {
