@@ -1,5 +1,5 @@
 begin;
-select plan(349);
+select plan(373);
 
 -- The security migration (#16) removes the PUBLIC execute default on new functions, so the
 -- temporary helpers below must be granted back to be callable after `set local role`.
@@ -632,6 +632,81 @@ reset role;
 select pg_temp.who('');
 select is(pg_temp.nflags(206), 1, 'back at the latest flag''s variance: no new flag (pinned behaviour)');
 select is((select count(*)::int from public.flags where type = 'cash_variance' and reference_id = pg_temp.sid(206) and status = 'open'), 1, 'the one flag is still open');
+
+-- G/H/I: the -500 -> -200 -> -100 cases, moved by late cash refunds (100 each, 3 then 1)
+select pg_temp.mksale(300, 97, 'cash', 'f4', '2026-11-30 08:30:00+00');
+select pg_temp.mkline(300, 300, 10, 100);
+-- G: open -500 -> -200: new superseding flag, old flag unchanged and open
+select pg_temp.who('');
+select pg_temp.mkshift(301, 'f4', '2026-12-01 08:00:00+00', 500);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(301), 0)$$, 'shift 301 closes with counted 0');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(301)::text || '/' || (pg_temp.fdet(301, 1) -> 'cash_variance')::text, '1/-500', 'variance -500 is flagged');
+insert into res values ('h301', pg_temp.fh(301, 1));
+select pg_temp.mkref(301, 300, 3, 'cash', 'f4', '2026-12-01 09:00:00+00');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(301)) r), '(200,-200,0,0,t)', 'a late cash refund of 300 moves the variance to -200');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(301), 2, 'open -500 then -200: two flags');
+select is(pg_temp.fst(301, 2), 'open/shift/true', 'the new flag is open, for the shift');
+select is(pg_temp.fdet(301, 2), jsonb_build_object('counted_cash', 0, 'expected_cash', 200, 'cash_variance', -200, 'supersedes_flag_id', pg_temp.fid(301, 1)), 'the new flag shows -200 and supersedes the -500 flag');
+select is(pg_temp.fh(301, 1), (select v from res where k = 'h301'), 'the -500 flag is byte-for-byte unchanged');
+select is(pg_temp.fst(301, 1), 'open/shift/true', 'the -500 flag is still open');
+-- H: resolved -500 -> -200: new open flag pointing at the resolved one
+select pg_temp.who('');
+select pg_temp.mkshift(302, 'f4', '2026-12-02 08:00:00+00', 500);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(302), 0)$$, 'shift 302 closes with counted 0');
+reset role;
+select pg_temp.who('');
+set local role authenticated;
+select pg_temp.who('a1');
+select lives_ok($$select public.resolve_flag(pg_temp.fid(302, 1), 'checked')$$, 'the Admin resolves flag 1 of shift 302');
+reset role;
+select pg_temp.who('');
+insert into res values ('h302', pg_temp.fh(302, 1));
+select pg_temp.mkref(302, 300, 3, 'cash', 'f4', '2026-12-02 09:00:00+00');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(302)) r), '(200,-200,0,0,t)', 'a late cash refund of 300 moves the variance to -200');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(302), 2, 'resolved -500 then -200: two flags');
+select is(pg_temp.fst(302, 2), 'open/shift/true', 'the new flag is open');
+select is(pg_temp.fdet(302, 2) -> 'supersedes_flag_id', to_jsonb(pg_temp.fid(302, 1)), 'it points at the resolved flag');
+select is(pg_temp.fdet(302, 2) -> 'cash_variance', '-200'::jsonb, 'it shows -200');
+select is(pg_temp.fh(302, 1), (select v from res where k = 'h302'), 'the resolved flag is unchanged');
+-- I: chain -500, -200, -100
+select pg_temp.who('');
+select pg_temp.mkshift(303, 'f4', '2026-12-03 08:00:00+00', 500);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(303), 0)$$, 'shift 303 closes with counted 0');
+reset role;
+select pg_temp.who('');
+select pg_temp.mkref(303, 300, 3, 'cash', 'f4', '2026-12-03 09:00:00+00');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(303)) r), '(200,-200,0,0,t)', 'variance -200');
+reset role;
+select pg_temp.who('');
+select pg_temp.mkref(304, 300, 1, 'cash', 'f4', '2026-12-03 09:30:00+00');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(303)) r), '(100,-100,0,0,t)', 'variance -100');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(303), 3, 'three flags');
+select is((select string_agg((pg_temp.fdet(303, k) -> 'cash_variance')::text, ',' order by k) from generate_series(1, 3) k), '-500,-200,-100', 'the flags hold -500, -200, -100 in order');
+select is(pg_temp.fdet(303, 3) -> 'supersedes_flag_id', to_jsonb(pg_temp.fid(303, 2)), 'the third points at the second');
+select is(pg_temp.fdet(303, 2) -> 'supersedes_flag_id', to_jsonb(pg_temp.fid(303, 1)), 'the second points at the first');
+select is(pg_temp.fdet(303, 1) ? 'supersedes_flag_id', false, 'the first has no supersedes_flag_id');
 
 -- Immutability: every caller, even the table owner. Open shift 62, closed shift 11.
 create function pg_temp.imm(lbl text) returns setof text language plpgsql as $$
