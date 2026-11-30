@@ -50,12 +50,7 @@ const mappings: TableMapping[] = [
     arrays: { lines: "sale_lines" },
   },
   { table: "sale_lines", schemaName: "SaleLine", schema: SaleLineSchema },
-  {
-    table: "refunds",
-    schemaName: "Refund",
-    schema: RefundSchema,
-    renames: { paymentMethod: "refund_method" },
-  },
+  { table: "refunds", schemaName: "Refund", schema: RefundSchema },
   { table: "shifts", schemaName: "Shift", schema: ShiftSchema },
 ];
 
@@ -147,11 +142,6 @@ const exceptions: Exception[] = [
     side: "database",
     reason:
       "taken from the signed-in user by the server; Refund has no cashierId",
-  },
-  {
-    name: "refunds.device_time",
-    side: "database",
-    reason: "Refund has no deviceTime; the client time is stored with the row",
   },
   blindCount("expected_cash"),
   blindCount("cash_variance"),

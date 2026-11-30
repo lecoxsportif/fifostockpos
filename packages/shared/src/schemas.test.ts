@@ -667,33 +667,87 @@ describe("Refund", () => {
     saleLineId: id(5),
     quantity: 1,
     reason: "Damaged tin",
-    paymentMethod: "cash",
+    refundMethod: "cash",
+    deviceTime: "2026-11-13T11:00:00Z",
   };
+  const fails = (patch: Record<string, unknown>) =>
+    failedFields(RefundSchema, { ...valid, ...patch });
 
   it("accepts a valid refund", () => {
     expect(RefundSchema.safeParse(valid).success).toBe(true);
   });
 
-  it("rejects bad ids, quantity, reason and payment method", () => {
-    expect(failedFields(RefundSchema, { ...valid, id: "1" })).toEqual(["id"]);
-    expect(failedFields(RefundSchema, { ...valid, saleLineId: "1" })).toEqual([
-      "saleLineId",
+  it("refundMethod accepts cash, card and mobile_money", () => {
+    for (const refundMethod of ["cash", "card", "mobile_money"]) {
+      expect(RefundSchema.safeParse({ ...valid, refundMethod }).success).toBe(
+        true,
+      );
+    }
+  });
+
+  it("refundMethod omitted, empty, unknown or null is rejected", () => {
+    for (const refundMethod of [undefined, "", "cheque", null]) {
+      expect(fails({ refundMethod })).toEqual(["refundMethod"]);
+    }
+  });
+
+  it("the old key paymentMethod without refundMethod fails", () => {
+    expect(fails({ refundMethod: undefined, paymentMethod: "cash" })).toEqual([
+      "refundMethod",
     ]);
-    expect(failedFields(RefundSchema, { ...valid, quantity: 0 })).toEqual([
-      "quantity",
-    ]);
-    expect(failedFields(RefundSchema, { ...valid, quantity: 1.5 })).toEqual([
-      "quantity",
-    ]);
-    expect(failedFields(RefundSchema, { ...valid, reason: "" })).toEqual([
-      "reason",
-    ]);
-    expect(failedFields(RefundSchema, { ...valid, reason: "  " })).toEqual([
-      "reason",
-    ]);
+  });
+
+  it("deviceTime accepts UTC and offset timestamps", () => {
+    for (const deviceTime of [
+      "2026-11-13T11:00:00Z",
+      "2026-11-13T11:00:00+01:00",
+    ]) {
+      expect(RefundSchema.safeParse({ ...valid, deviceTime }).success).toBe(
+        true,
+      );
+    }
+  });
+
+  it("deviceTime omitted, text or empty is rejected", () => {
+    for (const deviceTime of [undefined, "yesterday", ""]) {
+      expect(fails({ deviceTime })).toEqual(["deviceTime"]);
+    }
+  });
+
+  it("blank reasons are rejected", () => {
+    for (const reason of ["", "  ", "\t\n"]) {
+      expect(fails({ reason })).toEqual(["reason"]);
+    }
+  });
+
+  it("a reason with text is kept as sent, spaces included", () => {
     expect(
-      failedFields(RefundSchema, { ...valid, paymentMethod: undefined }),
-    ).toEqual(["paymentMethod"]);
+      RefundSchema.parse({ ...valid, reason: " Damaged tin " }).reason,
+    ).toBe(" Damaged tin ");
+  });
+
+  it("quantity accepts 1 and the largest safe integer", () => {
+    for (const quantity of [1, Number.MAX_SAFE_INTEGER]) {
+      expect(RefundSchema.safeParse({ ...valid, quantity }).success).toBe(true);
+    }
+  });
+
+  it("quantity below 1, fractional, not finite or too large is rejected", () => {
+    for (const quantity of [
+      0,
+      -1,
+      1.5,
+      NaN,
+      Infinity,
+      Number.MAX_SAFE_INTEGER + 1,
+    ]) {
+      expect(fails({ quantity })).toEqual(["quantity"]);
+    }
+  });
+
+  it("ids that are not UUIDs are rejected", () => {
+    expect(fails({ id: "1" })).toEqual(["id"]);
+    expect(fails({ saleLineId: "1" })).toEqual(["saleLineId"]);
   });
 });
 

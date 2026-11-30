@@ -41,11 +41,21 @@ export const SaleSchema = z.object({
 });
 export type Sale = z.infer<typeof SaleSchema>;
 
+/**
+ * The client input: what a phone sends. The stored row also has `cashier_id`
+ * and `created_at`, which the database sets for signed-in users
+ * (`refunds_before_insert`), so Refund has no `cashierId` or `createdAt`. No
+ * second "stored row" schema exists.
+ */
 export const RefundSchema = z.object({
-  id: UuidSchema,
+  id: UuidSchema, // DB: refunds.id
   saleLineId: UuidSchema, // DB: sale_line_id
-  quantity: PositiveQuantitySchema,
-  reason: z.string().trim().min(1),
-  paymentMethod: PaymentMethodSchema, // DB: refund_method (the refund payment)
+  quantity: PositiveQuantitySchema, // DB: quantity
+  /** Not blank (table check); validates only, the value is stored as sent (not trimmed). */
+  reason: z.string().refine((v) => !/^\s*$/.test(v)), // DB: reason
+  /** May differ from the sale's payment method; not checked against it (table comment). */
+  refundMethod: PaymentMethodSchema, // DB: refund_method
+  /** Not compared with the sale's `deviceTime`: phone clocks drift, and the table does not either. */
+  deviceTime: IsoTimestampSchema, // DB: device_time
 });
 export type Refund = z.infer<typeof RefundSchema>;

@@ -176,8 +176,7 @@ export function validateSale(input: {
 
 // ---- Refunds ---------------------------------------------------------------
 
-// TODO(#115): RefundSchema calls the method `paymentMethod` (the table says
-// refund_method) and has no device_time; #131 switches to the aligned schema.
+// RefundSchema now matches the table (#115); #131 removes this extension.
 const RefundWithTimeSchema = RefundSchema.extend({
   deviceTime: IsoTimestampSchema,
 });
@@ -209,7 +208,7 @@ export function validateRefund(input: {
     saleLineId: input.saleLineId,
     quantity: input.quantity,
     reason: "x",
-    paymentMethod: input.refundMethod,
+    refundMethod: input.refundMethod,
     deviceTime: input.deviceTime,
   });
   const issues: ValidationIssue[] = result.success

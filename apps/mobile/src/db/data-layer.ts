@@ -1018,7 +1018,7 @@ export function createDataLayer(options: DataLayerOptions) {
               refund.saleLineId,
               refund.quantity,
               refund.reason,
-              refund.paymentMethod,
+              refund.refundMethod,
               session.userId,
               refund.deviceTime,
               refund.deviceTime,
