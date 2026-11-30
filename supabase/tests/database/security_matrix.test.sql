@@ -359,7 +359,7 @@ select pg_temp.s('flags', 'delete', 'delete from public.flags', null,
 select pg_temp.s('refunds', 'select', 'select * from public.refunds', 8,
   'ok:8', 'ok:0', 'ok:1', 'ok:0', 'P', 'ok:8');
 select pg_temp.s('refunds', 'insert',
-  $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values (gen_random_uuid(), {line}, 1, 'again', 'cash', {u}, now())$q$, null,
+  $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values (gen_random_uuid(), {line}, 1, 'again', 'cash', {u}, '2026-11-14 10:00:00+00')$q$, null,
   'ok:1', 'RLS', 'ok:1', 'RLS', 'P', 'ok:1');
 select pg_temp.s('refunds', 'update', 'update public.refunds set quantity = 5', null,
   'P', 'P', 'P', 'P', 'P', 'ERR:23000:refunds is append-only');
@@ -1110,7 +1110,7 @@ select is(pg_temp.run('cashier_a', $q$insert into public.sales (id, cashier_id, 
   'ok:1', 'Cashier A inserts a sale naming Cashier B: no error');
 select is((select cashier_id::text from public.sales where id = 'a1000000-0000-0000-0000-00000000f001'),
   '00000000-0000-0000-0000-0000000000c1', 'the stored sale belongs to Cashier A [own]');
-select is(pg_temp.run('cashier_a', $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values ('e1000000-0000-0000-0000-00000000f001', 'b1000000-0000-0000-0000-0000000000c1', 1, 'spoof', 'cash', '00000000-0000-0000-0000-0000000000c2', now())$q$, true),
+select is(pg_temp.run('cashier_a', $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values ('e1000000-0000-0000-0000-00000000f001', 'b1000000-0000-0000-0000-0000000000c1', 1, 'spoof', 'cash', '00000000-0000-0000-0000-0000000000c2', '2026-11-14 10:00:00+00')$q$, true),
   'ok:1', 'Cashier A inserts a refund naming Cashier B: no error');
 select is((select cashier_id::text from public.refunds where id = 'e1000000-0000-0000-0000-00000000f001'),
   '00000000-0000-0000-0000-0000000000c1', 'the stored refund belongs to Cashier A [own]');
@@ -1179,7 +1179,7 @@ select is(pg_temp.run('cashier_a', $q$insert into public.sale_lines (id, sale_id
   'ok:1', 'Cashier A inserts a line below the batch price');
 select is(pg_temp.run('cashier_a', $q$insert into public.sale_lines (id, sale_id, item_id, quantity, charged_unit_price) values ('b1000000-0000-0000-0000-00000000f102', 'a1000000-0000-0000-0000-00000000f101', '10000000-0000-0000-0000-000000000003', 3, 150)$q$, true),
   'ok:1', 'Cashier A inserts a line for an item with no stock');
-select is(pg_temp.run('cashier_a', $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values ('e1000000-0000-0000-0000-00000000f101', 'b1000000-0000-0000-0000-00000000f102', 1, 'oversold unit', 'cash', '00000000-0000-0000-0000-0000000000c1', now())$q$, true),
+select is(pg_temp.run('cashier_a', $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values ('e1000000-0000-0000-0000-00000000f101', 'b1000000-0000-0000-0000-00000000f102', 1, 'oversold unit', 'cash', '00000000-0000-0000-0000-0000000000c1', '2026-11-14 10:00:00+00')$q$, true),
   'ok:1', 'Cashier A refunds a unit of the oversold line');
 select is((select count(*)::int from public.sale_line_allocations where sale_line_id = 'b1000000-0000-0000-0000-00000000f101'), 1,
   'the allocation was created');
@@ -1276,7 +1276,7 @@ update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-
 select is(pg_temp.run('no_profile', 'select * from public.items'), 'ok:0', 'a user with a deleted profile reads 0 rows of items [0 rows]');
 
 -- Constraints still win after policies pass.
-select is(pg_temp.run('cashier_a', $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values (gen_random_uuid(), 'b1000000-0000-0000-0000-0000000000c1', 5, 'too many', 'cash', {u}, now())$q$),
+select is(pg_temp.run('cashier_a', $q$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time) values (gen_random_uuid(), 'b1000000-0000-0000-0000-0000000000c1', 5, 'too many', 'cash', {u}, '2026-11-14 10:00:00+00')$q$),
   'ERR:23514:refund exceeds the quantity still refundable', 'Cashier refund over the refundable quantity keeps 23514');
 select is(pg_temp.run('cashier_a', $q$do $d$ begin
     insert into public.shifts (id, opened_at, opening_float) values (gen_random_uuid(), now(), 0);

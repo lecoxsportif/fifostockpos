@@ -50,9 +50,12 @@ create function pg_temp.mksale(s int, sh int, m text, c text, dt text default '2
 create function pg_temp.mkline(l int, s int, q numeric, p numeric) returns void language sql as $$
   insert into public.sale_lines (id, sale_id, item_id, quantity, charged_unit_price)
   values (pg_temp.line_id(l), pg_temp.sale_id(s), '10000000-0000-0000-0001-000000000001', q, p) $$;
-create function pg_temp.mkref(r int, l int, q numeric, m text, c text, dt text) returns void language sql as $$
-  insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time)
-  values (pg_temp.rid(r), pg_temp.line_id(l), q, 'test', m::public.payment_method, pg_temp.uid(c), dt::timestamptz) $$;
+-- A refund belongs to the shift sh (#112: refunds.shift_id, set here as the service key may);
+-- sh null = a refund that counts in no shift.
+create function pg_temp.mkref(r int, l int, q numeric, m text, c text, dt text, sh int default null) returns void language sql as $$
+  insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time, shift_id)
+  values (pg_temp.rid(r), pg_temp.line_id(l), q, 'test', m::public.payment_method, pg_temp.uid(c), dt::timestamptz,
+    case when sh is null then null else pg_temp.sid(sh) end) $$;
 -- Re-sends an open shift the way a client does; returns the number of rows created.
 create function pg_temp.resend(n int, c text, opened text, flt numeric) returns int language plpgsql as $$
 declare k int;
@@ -105,21 +108,22 @@ values ('30000000-0000-0000-0001-000000000001', '10000000-0000-0000-0001-0000000
 select pg_temp.who('');
 -- Shifts 98 (d2), 99 (d3) and 97 (d4) belong to cashiers of their own: they are the shifts of
 -- the sales "of another shift" below (a sale needs a real shift of the same cashier, #107).
--- Their cashiers have no refunds, so refund attribution of the shifts under test is unchanged.
+-- Their cashiers have no refunds. A refund names its shift explicitly (#112), whatever sale it refunds.
 select pg_temp.mkshift(98, 'd2', '2026-11-01 08:00:00+00', 0);
 select pg_temp.mkshift(99, 'd3', '2026-11-01 08:00:00+00', 0);
 select pg_temp.mkshift(97, 'd4', '2026-11-01 08:00:00+00', 0);
 select pg_temp.mkshift(1, 'c1', '2026-11-14 08:00:00+00', 10000);
 select pg_temp.mkshift(2, 'c2', '2026-11-14 08:00:00+00', 0);
 -- Example 1: one cash sale of 5000 (2 x 1500 and 1 x 2000), a sale without lines (counts 0),
--- a cash refund of 1000 on a line of another sale, and a refund before the shift opened.
+-- a cash refund of 1000 on a line of another sale (shift 1's), and a refund before the shift
+-- opened (shift_id null: it counts in no shift, as a refund of no shift does under #112).
 select pg_temp.mksale(1, 1, 'cash', 'c1');
 select pg_temp.mkline(1, 1, 2, 1500);
 select pg_temp.mkline(2, 1, 1, 2000);
 select pg_temp.mksale(2, 1, 'cash', 'c1');
 select pg_temp.mksale(3, 98, 'cash', 'd2');
 select pg_temp.mkline(3, 3, 5, 1000);
-select pg_temp.mkref(1, 3, 1, 'cash', 'c1', '2026-11-14 12:00:00+00');
+select pg_temp.mkref(1, 3, 1, 'cash', 'c1', '2026-11-14 12:00:00+00', 1);
 select pg_temp.mkref(5, 3, 1, 'cash', 'c1', '2026-11-14 07:00:00+00');
 -- Example 2: card sale 3000, Mobile Money sale 800, card refund 500, cash refund 200 on a
 -- Mobile Money line.
@@ -129,8 +133,8 @@ select pg_temp.mksale(5, 2, 'mobile_money', 'c2');
 select pg_temp.mkline(5, 5, 4, 200);
 select pg_temp.mksale(6, 99, 'card', 'd3');
 select pg_temp.mkline(6, 6, 3, 500);
-select pg_temp.mkref(3, 6, 1, 'card', 'c2', '2026-11-14 11:00:00+00');
-select pg_temp.mkref(4, 5, 1, 'cash', 'c2', '2026-11-14 11:00:00+00');
+select pg_temp.mkref(3, 6, 1, 'card', 'c2', '2026-11-14 11:00:00+00', 2);
+select pg_temp.mkref(4, 5, 1, 'cash', 'c2', '2026-11-14 11:00:00+00', 2);
 
 -- Schema
 select has_table('public', 'shifts', 'shifts table exists');
@@ -343,7 +347,7 @@ select is(pg_temp.col(13, 'closed_at'), pg_temp.col(13, 'opened_at'), 'closed_at
 select pg_temp.mkshift(3, 'c1', '2026-11-14 14:00:00+00', 0);
 select pg_temp.mksale(7, 3, 'cash', 'c1', '2026-11-14 14:30:00+00');
 select pg_temp.mkline(7, 7, 1, 999);
-select pg_temp.mkref(2, 3, 1, 'cash', 'c1', '2026-11-14 15:00:00+00');
+select pg_temp.mkref(2, 3, 1, 'cash', 'c1', '2026-11-14 15:00:00+00', 3);
 select pg_temp.who('a1');
 set local role authenticated;
 select is((select r::text from public.recalculate_shift(pg_temp.sid(1)) r), '(14000,-500,0,0,f)', 'shift 1 does not include the sale and the refund of shift 3');
@@ -457,7 +461,7 @@ reset role;
 select pg_temp.who('');
 select pg_temp.mksale(25, 97, 'cash', 'd4');
 select pg_temp.mkline(25, 25, 5, 1000);
-select pg_temp.mkref(10, 25, 2, 'cash', 'f3', '2026-11-14 10:00:00+00');
+select pg_temp.mkref(10, 25, 2, 'cash', 'f3', '2026-11-14 10:00:00+00', 23);
 set local role authenticated;
 select pg_temp.who('a1');
 select is((select r::text from public.recalculate_shift(pg_temp.sid(23)) r), '(-2000,2000,0,0,t)', 'a late cash refund of 2 x 1000 is included');
@@ -627,7 +631,7 @@ select lives_ok($$select * from public.close_shift(pg_temp.sid(206), 0)$$, 'shif
 reset role;
 select pg_temp.who('');
 select is(pg_temp.nflags(206)::text || '/' || (pg_temp.fdet(206, 1) -> 'cash_variance')::text, '1/-500', 'variance -500 is flagged');
-select pg_temp.mkref(201, 206, 1, 'cash', 'f4', '2026-11-20 09:00:00+00');
+select pg_temp.mkref(201, 206, 1, 'cash', 'f4', '2026-11-20 09:00:00+00', 206);
 set local role authenticated;
 select pg_temp.who('a1');
 select is((select r::text from public.recalculate_shift(pg_temp.sid(206)) r), '(0,0,0,0,t)', 'a late cash refund of 500 brings the variance to 0');
@@ -657,7 +661,7 @@ reset role;
 select pg_temp.who('');
 select is(pg_temp.nflags(301)::text || '/' || (pg_temp.fdet(301, 1) -> 'cash_variance')::text, '1/-500', 'variance -500 is flagged');
 insert into res values ('h301', pg_temp.fh(301, 1));
-select pg_temp.mkref(301, 300, 3, 'cash', 'f4', '2026-12-01 09:00:00+00');
+select pg_temp.mkref(301, 300, 3, 'cash', 'f4', '2026-12-01 09:00:00+00', 301);
 set local role authenticated;
 select pg_temp.who('a1');
 select is((select r::text from public.recalculate_shift(pg_temp.sid(301)) r), '(200,-200,0,0,t)', 'a late cash refund of 300 moves the variance to -200');
@@ -682,7 +686,7 @@ select lives_ok($$select public.resolve_flag(pg_temp.fid(302, 1), 'checked')$$, 
 reset role;
 select pg_temp.who('');
 insert into res values ('h302', pg_temp.fh(302, 1));
-select pg_temp.mkref(302, 300, 3, 'cash', 'f4', '2026-12-02 09:00:00+00');
+select pg_temp.mkref(302, 300, 3, 'cash', 'f4', '2026-12-02 09:00:00+00', 302);
 set local role authenticated;
 select pg_temp.who('a1');
 select is((select r::text from public.recalculate_shift(pg_temp.sid(302)) r), '(200,-200,0,0,t)', 'a late cash refund of 300 moves the variance to -200');
@@ -701,13 +705,13 @@ select pg_temp.who('f4');
 select lives_ok($$select * from public.close_shift(pg_temp.sid(303), 0)$$, 'shift 303 closes with counted 0');
 reset role;
 select pg_temp.who('');
-select pg_temp.mkref(303, 300, 3, 'cash', 'f4', '2026-12-03 09:00:00+00');
+select pg_temp.mkref(303, 300, 3, 'cash', 'f4', '2026-12-03 09:00:00+00', 303);
 set local role authenticated;
 select pg_temp.who('a1');
 select is((select r::text from public.recalculate_shift(pg_temp.sid(303)) r), '(200,-200,0,0,t)', 'variance -200');
 reset role;
 select pg_temp.who('');
-select pg_temp.mkref(304, 300, 1, 'cash', 'f4', '2026-12-03 09:30:00+00');
+select pg_temp.mkref(304, 300, 1, 'cash', 'f4', '2026-12-03 09:30:00+00', 303);
 set local role authenticated;
 select pg_temp.who('a1');
 select is((select r::text from public.recalculate_shift(pg_temp.sid(303)) r), '(100,-100,0,0,t)', 'variance -100');

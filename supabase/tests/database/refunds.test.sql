@@ -1,5 +1,5 @@
 begin;
-select plan(261);
+select plan(265);
 
 -- The security migration (#16) removes the PUBLIC execute default on new functions, so the
 -- temporary helpers below must be granted back to be callable after `set local role`.
@@ -20,7 +20,11 @@ update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-
 update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-0000000000c2';
 -- Sale 1 (cash) and sale 2 (card) belong to cashier c1, on a real open shift (#107).
 insert into public.shifts (id, cashier_id, opened_at, opening_float) values ('c0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', '2026-11-01 00:00:00+00', 0);
+-- Sale 3 belongs to cashier c2 on a closed shift (#112), for the shift rule cases below.
+insert into public.shifts (id, cashier_id, opened_at, opening_float) values ('c0000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-0000000000c2', '2026-10-01 00:00:00+00', 0);
+update public.shifts set closed_at = '2026-10-02 00:00:00+00', counted_cash = 0, expected_cash = 0, cash_variance = 0, card_total = 0, mobile_money_total = 0 where id = 'c0000000-0000-0000-0000-000000000002';
 insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values
+  ('a0000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-0000000000c2', 'c0000000-0000-0000-0000-000000000002', '2026-10-01 12:00:00+00', 'cash'),
   ('a0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash'),
   ('a0000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'card');
 
@@ -116,10 +120,10 @@ select col_not_null('public', 'refunds', 'device_time', 'refunds.device_time is 
 select col_type_is('public', 'refunds', 'created_at', 'timestamp with time zone', 'refunds.created_at is timestamptz');
 select col_not_null('public', 'refunds', 'created_at', 'refunds.created_at is required');
 select col_has_default('public', 'refunds', 'created_at', 'refunds.created_at has a default');
-select is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'refunds'), 8, 'refunds has exactly 8 columns (no shift_id, no amount)');
+select is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'refunds'), 9, 'refunds has exactly 9 columns (shift_id added by #112, no amount)');
 select col_is_fk('public', 'refunds', 'sale_line_id', 'refunds.sale_line_id references sale_lines');
 select col_is_fk('public', 'refunds', 'cashier_id', 'refunds.cashier_id references profiles');
-select is((select string_agg(confdeltype::text, ',') from pg_constraint where conrelid = 'public.refunds'::regclass and contype = 'f'), 'r,r', 'both refunds foreign keys are on delete restrict');
+select is((select string_agg(confdeltype::text, ',') from pg_constraint where conrelid = 'public.refunds'::regclass and contype = 'f'), 'r,r,r', 'all three refunds foreign keys (sale line, cashier, shift) are on delete restrict');
 select has_index('public', 'refunds', 'refunds_sale_line_id_idx', array['sale_line_id'], 'index on refunds (sale_line_id)');
 select has_index('public', 'refunds', 'refunds_cashier_id_idx', array['cashier_id'], 'index on refunds (cashier_id)');
 select col_is_pk('public', 'refund_allocations', 'id', 'refund_allocations primary key is id');
@@ -423,7 +427,19 @@ select ok(pg_temp.same('resend', 20), 're-sends created no second refund, alloca
 select is((select cashier_id::text || '/' || quantity::text from public.refunds where id = pg_temp.rid(42)), '00000000-0000-0000-0000-0000000000a1/2', 'the original refund row is unchanged (cashier_id still the admin, quantity 2)');
 select lives_ok($$insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time, created_at) values (pg_temp.rid(43), pg_temp.line_id(30), 1, 'x', 'cash', '00000000-0000-0000-0000-0000000000c2', now(), '2020-01-01 00:00:00+00')$$, 'the service key may refund any line');
 select is((select cashier_id::text || '/' || created_at::date::text from public.refunds where id = pg_temp.rid(43)), '00000000-0000-0000-0000-0000000000c2/2020-01-01', 'the service key keeps the supplied cashier_id and created_at');
-select lives_ok($$select pg_temp.refund(44, 30, 1)$$, 'an owner or admin refund of an old shift is accepted (no shift check)');
+-- Shift rules (#112) replace the old "no shift check": sale 3 is c2's, on closed shift 2 (2026-10-01 to 2026-10-02).
+select pg_temp.mkb(31, 10);
+select pg_temp.sell(99, 31, 5, 3);
+select pg_temp.save('shiftrule', 31);
+select pg_temp.who('c2');
+select throws_ok($$select pg_temp.refund(44, 99, 1)$$, '23514', null, 'the owner cashier refunding a line of a closed shift outside its window fails 23514');
+select pg_temp.who('');
+select ok(pg_temp.same('shiftrule', 31), 'the rejected refund of the closed shift created no refund, flag, allocation or stock change');
+select pg_temp.who('a1');
+select lives_ok($$select pg_temp.refund(45, 99, 1)$$, 'an admin refund of a closed shift''s sale outside its window is accepted');
+select pg_temp.who('');
+select is((select coalesce(shift_id::text, 'null') from public.refunds where id = pg_temp.rid(45)), 'null', 'the admin refund carries no shift (shift_id null)');
+select lives_ok($$select pg_temp.refund(46, 99, 1)$$, 'the service key refund of a closed shift''s sale outside its window is accepted (no shift rule)');
 
 -- Immutability: update, delete and truncate for every caller
 select pg_temp.mkb(22, 10);
