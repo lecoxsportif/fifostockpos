@@ -20,6 +20,7 @@
     "test:offline": "node scripts/offline-concurrency-e2e.mjs",
     "test:merge": "node scripts/merge-concurrency-e2e.mjs",
     "test:approve": "node scripts/approve-concurrency-e2e.mjs",
+    "test:sale": "node scripts/sale-concurrency-e2e.mjs",
     "test:powersync": "node scripts/powersync-e2e.mjs",
     "powersync:start": "node scripts/powersync.mjs start",
     "powersync:stop": "node scripts/powersync.mjs stop",

@@ -34,6 +34,7 @@ pnpm test:storage   # HTTP tests of the photo bucket (scripts/storage-e2e.mjs)
 pnpm test:auth      # sign-up, sign-in and seed tests (scripts/auth-e2e.mjs)
 pnpm test:offline   # two tills selling offline, uploaded in either order (scripts/offline-concurrency-e2e.mjs)
 pnpm test:approve   # two sessions approving the same or different submissions at once (scripts/approve-concurrency-e2e.mjs)
+pnpm test:sale      # two sessions selling, approving and updating batches of one item at once (scripts/sale-concurrency-e2e.mjs)
 supabase stop       # stop the stack
 ```
 
@@ -349,6 +350,20 @@ Leftover data: sales, lines, allocations, shortfalls and flags are append-only a
 Needs Docker, `supabase start` and `supabase db reset` done. It uses fresh ids, so it can run twice in a row without a reset. Without Docker or with the database container stopped it exits non-zero within 10 seconds with one message saying to start Docker, run `supabase start` and `supabase db reset`. It refuses any container whose name does not start with `supabase_db_` (set `DB_CONTAINER` for another local name). A failing iteration names the scenario, the iteration number and the output of both sessions. It takes about 3 to 4 minutes. It does not run in CI (#184) and is not part of `pnpm test` or `pnpm test:db`.
 
 Leftover data: the audit log is append-only, so each run leaves its rows, one Admin user (`approve-e2e-*@example.com`) and its items (name `E2E approve ...`) until `supabase db reset`.
+
+## Sale concurrency test (#110)
+
+`pnpm test:sale` (`scripts/sale-concurrency-e2e.mjs`, `node:test`, Node built-ins only) proves with two real database sessions (two `docker exec psql` processes, as the database owner) that concurrent sales of one item never allocate the same units twice, never push a batch below 0, never leave an item with no active batch while stock remains, and never leave `item_price_state` out of step with `item_prices`. Session A keeps its transaction open for 2 seconds and session B starts 0.7 seconds in, so B must wait for A's locks (each iteration checks that B took at least 1 second, except the deadlock case). Each scenario runs 20 times, every iteration with a fresh item, a fresh cashier and a fresh open shift:
+
+- Oversell of one batch (10 units, two sales of 6): allocations 6 and 4, one shortfall of 2, batch `depleted`.
+- A sale that spans two batches (10 at 500 and 10 at 550, two sales of 6): allocations of 6 and 4 on the first batch and 2 on the second (cost 450, price 550), second batch 8 left and `active`, no shortfall.
+- A sale of exactly the stock against `approve_submission` of the same item, in both orders: no deadlock, one `active` batch and it is the new one.
+- Opposite lock order across two items: exactly one session fails with `40P01`, nothing is left of its transaction, the other commits whole.
+- `item_price_state` equals `item_prices` after every iteration above, after two sales from different batches of one item (either order), and after two direct batch updates with no item lock (one empties the first batch, one sets the second batch's price to 600; the price ends at 600).
+
+Needs Docker, `supabase start` and `supabase db reset` done. It uses fresh ids, so it can run twice in a row. Without Docker or with the database container stopped it exits non-zero within 10 seconds with one message saying to start Docker, run `supabase start` and `supabase db reset`. It refuses any container whose name does not start with `supabase_db_` (set `DB_CONTAINER` for another local name). A failing iteration names the scenario, the iteration number and the output of both sessions. It takes about 8 to 10 minutes. It does not run in CI (#184) and is not part of `pnpm test` or `pnpm test:db`.
+
+Leftover data: sales, lines, allocations, shortfalls, flags and the audit log are append-only, so each run leaves its rows, its cashier users (`sale-e2e-*@example.com`, one per iteration), their shifts and its items (name `E2E sale ...`). This is not harmless: the extra items, sales, flags and users make the pgTAP tests that count seed rows (`seed`, `profit_reports`, `security_matrix`) fail, so run `pnpm test:db` only after `supabase db reset`, and run `pnpm test:sale` again as often as you like without one.
 
 ## Seed data (local development only)
 
