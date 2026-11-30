@@ -410,6 +410,64 @@ describe("InventoryBatch", () => {
     expect(S.safeParse({ ...valid, quantityRemaining: 3 }).success).toBe(true);
   });
 
+  it("sourceSubmissionId may be omitted or null, never malformed", () => {
+    const omitted = { ...valid, sourceSubmissionId: undefined };
+    expect(S.safeParse(omitted).success).toBe(true);
+    expect(S.safeParse({ ...valid, sourceSubmissionId: null }).success).toBe(
+      true,
+    );
+    expect(failedFields(S, { ...valid, sourceSubmissionId: "x" })).toEqual([
+      "sourceSubmissionId",
+    ]);
+    expect(failedFields(S, { ...valid, sourceSubmissionId: "" })).toEqual([
+      "sourceSubmissionId",
+    ]);
+  });
+
+  it("queued accepts approvedAt omitted, null or set", () => {
+    const omitted = { ...valid, approvedAt: undefined };
+    const queued = { status: "queued" };
+    expect(S.safeParse({ ...omitted, ...queued }).success).toBe(true);
+    expect(S.safeParse({ ...valid, ...queued, approvedAt: null }).success).toBe(
+      true,
+    );
+    expect(S.safeParse({ ...valid, ...queued }).success).toBe(true);
+  });
+
+  it("active and depleted require approvedAt", () => {
+    const omitted = { ...valid, approvedAt: undefined };
+    const depleted = { status: "depleted", quantityRemaining: 0 };
+    expect(failedFields(S, omitted)).toEqual(["approvedAt"]);
+    expect(failedFields(S, { ...valid, approvedAt: null })).toEqual([
+      "approvedAt",
+    ]);
+    expect(failedFields(S, { ...omitted, ...depleted })).toEqual([
+      "approvedAt",
+    ]);
+    expect(
+      failedFields(S, { ...valid, ...depleted, approvedAt: null }),
+    ).toEqual(["approvedAt"]);
+  });
+
+  it("a present approvedAt must be an ISO timestamp on every status", () => {
+    const depleted = { status: "depleted", quantityRemaining: 0 };
+    for (const extra of [{}, { status: "queued" }, depleted]) {
+      expect(
+        failedFields(S, { ...valid, ...extra, approvedAt: "yesterday" }),
+      ).toEqual(["approvedAt"]);
+    }
+  });
+
+  it("breaking approvedAt and quantityRemaining together fails on both", () => {
+    expect(
+      failedFields(S, {
+        ...valid,
+        approvedAt: null,
+        quantityRemaining: 0,
+      }).sort(),
+    ).toEqual(["approvedAt", "quantityRemaining"]);
+  });
+
   it("rejects unknown status", () => {
     expect(failedFields(S, { ...valid, status: "open" })).toEqual(["status"]);
   });

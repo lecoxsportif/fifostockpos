@@ -137,18 +137,6 @@ const exceptions: Exception[] = [
     reason: "set by the photo integrity check on the server",
   },
   {
-    name: "inventory_batches.source_submission_id",
-    side: "both",
-    reason:
-      "null for future manual batches; InventoryBatch describes a batch from a submission",
-  },
-  {
-    name: "inventory_batches.approved_at",
-    side: "both",
-    reason:
-      "null while a batch is queued and not yet approved; the schema describes an approved one",
-  },
-  {
     name: "sales.cashier_id",
     side: "database",
     reason:
