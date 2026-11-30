@@ -125,6 +125,8 @@ select is(pg_temp.stock(1), '10', 'after A is consumed: total_stock is 10');
 select pg_temp.mk(2, 0);
 select pg_temp.bt(2, 1, 150, 3, '2026-01-01 00:00:00+00', 'active');
 select pg_temp.bt(2, 2, 200, 10, '2026-01-02 00:00:00+00', 'queued');
+-- A sale needs a real shift of the same cashier (#107).
+insert into public.shifts (id, cashier_id, opened_at, opening_float) values ('c0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', '2026-11-01 00:00:00+00', 0);
 insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values
   ('a0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
 select is(pg_temp.pr(2) || '|' || pg_temp.stock(2), '150/ok|13', 'real sale: before the sale 150 and 13');

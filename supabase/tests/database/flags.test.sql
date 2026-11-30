@@ -16,6 +16,8 @@ update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-00
 update public.profiles set role = 'buyer' where id = '00000000-0000-0000-0000-0000000000b1';
 update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-0000000000c1';
 update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-0000000000c2';
+-- Sales need a real shift of the same cashier, open at the sale's device_time (#107).
+insert into public.shifts (id, cashier_id, opened_at, opening_float) values ('c0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', '2026-11-01 00:00:00+00', 0);
 insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
 
 -- Helpers (temporary, postgres only). mk(n, qa, pa, qb, pb): item n with batch A

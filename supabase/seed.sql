@@ -101,7 +101,8 @@ values
 on conflict do nothing;
 
 -- Activity. Everything below runs as postgres with no JWT claims, so the cashier ids given
--- here are kept. Insert order is the allocation order.
+-- here are kept. Each sale below is on a shift of
+-- the same cashier that was open at its device_time (enforced since #107). Insert order is the allocation order.
 insert into public.shifts (id, cashier_id, opened_at, opening_float)
 values
   ('5eed4000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '4 hours', 50000),

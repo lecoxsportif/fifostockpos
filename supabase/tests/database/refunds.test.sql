@@ -18,7 +18,8 @@ update public.profiles set role = 'admin', active = false where id = '00000000-0
 update public.profiles set role = 'buyer' where id = '00000000-0000-0000-0000-0000000000b1';
 update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-0000000000c1';
 update public.profiles set role = 'cashier' where id = '00000000-0000-0000-0000-0000000000c2';
--- Sale 1 (cash) and sale 2 (card) belong to cashier c1.
+-- Sale 1 (cash) and sale 2 (card) belong to cashier c1, on a real open shift (#107).
+insert into public.shifts (id, cashier_id, opened_at, opening_float) values ('c0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', '2026-11-01 00:00:00+00', 0);
 insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values
   ('a0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash'),
   ('a0000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'card');

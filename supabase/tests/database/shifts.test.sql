@@ -1,5 +1,5 @@
 begin;
-select plan(373);
+select plan(380);
 
 -- The security migration (#16) removes the PUBLIC execute default on new functions, so the
 -- temporary helpers below must be granted back to be callable after `set local role`.
@@ -7,7 +7,7 @@ alter default privileges for role postgres grant execute on functions to public;
 
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 -- a1 admin, a2 inactive admin, b1 buyer, c1/c2 cashiers, d1 no role,
--- e1..e3 and f1..f9 extra cashiers (one open shift each, so one scenario per cashier).
+-- e1..e3 and f1..f9 extra cashiers, d2..d4 cashiers whose shifts hold the "sale of another shift" cases (#107) (one open shift each, so one scenario per cashier).
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000a1', 'admin@example.com'),
   ('00000000-0000-0000-0000-0000000000a2', 'inactive-admin@example.com'),
@@ -18,6 +18,11 @@ insert into auth.users (id, email) values
 insert into auth.users (id, email)
 select ('00000000-0000-0000-0000-0000000000' || p || g)::uuid, p || g || '@example.com'
 from unnest(array['e', 'f']) p, generate_series(1, 9) g;
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-0000000000d2', 'other-shift1@example.com'),
+  ('00000000-0000-0000-0000-0000000000d3', 'other-shift2@example.com'),
+  ('00000000-0000-0000-0000-0000000000d4', 'other-shift3@example.com');
+update public.profiles set role = 'cashier' where id::text ~ '-0000000000d[2-4]$';
 update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-0000000000a1';
 update public.profiles set role = 'admin', active = false where id = '00000000-0000-0000-0000-0000000000a2';
 update public.profiles set role = 'buyer' where id = '00000000-0000-0000-0000-0000000000b1';
@@ -98,6 +103,12 @@ values ('30000000-0000-0000-0001-000000000001', '10000000-0000-0000-0001-0000000
 
 -- Data of the two worked examples (service key). Shift 1 is c1's, shift 2 is c2's.
 select pg_temp.who('');
+-- Shifts 98 (d2), 99 (d3) and 97 (d4) belong to cashiers of their own: they are the shifts of
+-- the sales "of another shift" below (a sale needs a real shift of the same cashier, #107).
+-- Their cashiers have no refunds, so refund attribution of the shifts under test is unchanged.
+select pg_temp.mkshift(98, 'd2', '2026-11-01 08:00:00+00', 0);
+select pg_temp.mkshift(99, 'd3', '2026-11-01 08:00:00+00', 0);
+select pg_temp.mkshift(97, 'd4', '2026-11-01 08:00:00+00', 0);
 select pg_temp.mkshift(1, 'c1', '2026-11-14 08:00:00+00', 10000);
 select pg_temp.mkshift(2, 'c2', '2026-11-14 08:00:00+00', 0);
 -- Example 1: one cash sale of 5000 (2 x 1500 and 1 x 2000), a sale without lines (counts 0),
@@ -106,7 +117,7 @@ select pg_temp.mksale(1, 1, 'cash', 'c1');
 select pg_temp.mkline(1, 1, 2, 1500);
 select pg_temp.mkline(2, 1, 1, 2000);
 select pg_temp.mksale(2, 1, 'cash', 'c1');
-select pg_temp.mksale(3, 98, 'cash', 'c1');
+select pg_temp.mksale(3, 98, 'cash', 'd2');
 select pg_temp.mkline(3, 3, 5, 1000);
 select pg_temp.mkref(1, 3, 1, 'cash', 'c1', '2026-11-14 12:00:00+00');
 select pg_temp.mkref(5, 3, 1, 'cash', 'c1', '2026-11-14 07:00:00+00');
@@ -116,7 +127,7 @@ select pg_temp.mksale(4, 2, 'card', 'c2');
 select pg_temp.mkline(4, 4, 3, 1000);
 select pg_temp.mksale(5, 2, 'mobile_money', 'c2');
 select pg_temp.mkline(5, 5, 4, 200);
-select pg_temp.mksale(6, 99, 'card', 'c2');
+select pg_temp.mksale(6, 99, 'card', 'd3');
 select pg_temp.mkline(6, 6, 3, 500);
 select pg_temp.mkref(3, 6, 1, 'card', 'c2', '2026-11-14 11:00:00+00');
 select pg_temp.mkref(4, 5, 1, 'cash', 'c2', '2026-11-14 11:00:00+00');
@@ -420,20 +431,20 @@ select is(pg_temp.nflags(21), 2, 'a changed variance raises a second flag');
 select is(pg_temp.fdet(21, 1), '{"counted_cash": 10000, "expected_cash": 10700, "cash_variance": -700}'::jsonb, 'the first flag keeps its details (a snapshot)');
 select is(pg_temp.fdet(21, 2), jsonb_build_object('counted_cash', 10000, 'expected_cash', 11000, 'cash_variance', -1000, 'supersedes_flag_id', pg_temp.fid(21, 1)), 'the second flag shows the current figure and points at the first');
 
--- A late sale outside the shift window but with the shift_id is counted; another shift's is not
+-- A late sale (synced after the close) with the shift_id is counted; another shift's is not
 select pg_temp.mkshift(22, 'f2', '2026-11-14 08:00:00+00', 0);
 set local role authenticated;
 select pg_temp.who('f2');
 select lives_ok($$select * from public.close_shift(pg_temp.sid(22), 0)$$, 'f2 closes with counted 0');
 reset role;
 select pg_temp.who('');
-select pg_temp.mksale(23, 22, 'cash', 'f2', '2026-11-10 09:00:00+00');
+select pg_temp.mksale(23, 22, 'cash', 'f2', '2026-11-14 09:00:00+00');
 select pg_temp.mkline(23, 23, 1, 400);
-select pg_temp.mksale(24, 97, 'cash', 'f2', '2026-11-14 09:00:00+00');
+select pg_temp.mksale(24, 97, 'cash', 'd4', '2026-11-14 09:00:00+00');
 select pg_temp.mkline(24, 24, 1, 555);
 set local role authenticated;
 select pg_temp.who('a1');
-select is((select r::text from public.recalculate_shift(pg_temp.sid(22)) r), '(400,-400,0,0,t)', 'a late sale outside the window is counted; a sale of another shift is not');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(22)) r), '(400,-400,0,0,t)', 'a late sale synced after the close is counted; a sale of another shift is not');
 reset role;
 select pg_temp.who('');
 
@@ -444,7 +455,7 @@ select pg_temp.who('f3');
 select lives_ok($$select * from public.close_shift(pg_temp.sid(23), 0)$$, 'f3 closes with counted 0');
 reset role;
 select pg_temp.who('');
-select pg_temp.mksale(25, 97, 'cash', 'f3');
+select pg_temp.mksale(25, 97, 'cash', 'd4');
 select pg_temp.mkline(25, 25, 5, 1000);
 select pg_temp.mkref(10, 25, 2, 'cash', 'f3', '2026-11-14 10:00:00+00');
 set local role authenticated;
@@ -606,7 +617,7 @@ select pg_temp.who('');
 select is(pg_temp.nflags(205), 1, 'the first flag is raised');
 select is((select string_agg(k, ',' order by k) from jsonb_object_keys(pg_temp.fdet(205, 1)) k), 'cash_variance,counted_cash,expected_cash', 'it has no supersedes_flag_id key');
 -- F: -500 flag, back to 0, then -500 again while the -500 flag is the latest: no new flag
-select pg_temp.mksale(206, 97, 'cash', 'f4', '2026-11-20 08:30:00+00');
+select pg_temp.mksale(206, 97, 'cash', 'd4', '2026-11-20 08:30:00+00');
 select pg_temp.mkline(206, 206, 1, 500);
 select pg_temp.who('');
 select pg_temp.mkshift(206, 'f4', '2026-11-20 08:00:00+00', 500);
@@ -623,7 +634,7 @@ select is((select r::text from public.recalculate_shift(pg_temp.sid(206)) r), '(
 reset role;
 select pg_temp.who('');
 select is(pg_temp.nflags(206), 1, 'variance 0 raises nothing');
-select pg_temp.mksale(207, 206, 'cash', 'f4', '2026-11-14 09:30:00+00');
+select pg_temp.mksale(207, 206, 'cash', 'f4', '2026-11-20 09:30:00+00');
 select pg_temp.mkline(207, 207, 1, 500);
 set local role authenticated;
 select pg_temp.who('a1');
@@ -634,7 +645,7 @@ select is(pg_temp.nflags(206), 1, 'back at the latest flag''s variance: no new f
 select is((select count(*)::int from public.flags where type = 'cash_variance' and reference_id = pg_temp.sid(206) and status = 'open'), 1, 'the one flag is still open');
 
 -- G/H/I: the -500 -> -200 -> -100 cases, moved by late cash refunds (100 each, 3 then 1)
-select pg_temp.mksale(300, 97, 'cash', 'f4', '2026-11-30 08:30:00+00');
+select pg_temp.mksale(300, 97, 'cash', 'd4', '2026-11-30 08:30:00+00');
 select pg_temp.mkline(300, 300, 10, 100);
 -- G: open -500 -> -200: new superseding flag, old flag unchanged and open
 select pg_temp.who('');
@@ -713,7 +724,10 @@ create function pg_temp.imm(lbl text) returns setof text language plpgsql as $$
 begin
   return next throws_ok($q$delete from public.shifts where id = pg_temp.sid(62)$q$, '23000', null, lbl || ': delete of an open shift fails');
   return next throws_ok($q$delete from public.shifts where id = pg_temp.sid(11)$q$, '23000', null, lbl || ': delete of a closed shift fails');
-  return next throws_ok($q$truncate public.shifts$q$, '23000', null, lbl || ': truncate fails');
+  -- Since #107 sales references shifts, so a plain truncate is refused by Postgres (0A000)
+  -- before any trigger runs; with cascade the append-only triggers decide (23000).
+  return next throws_ok($q$truncate public.shifts cascade$q$, '23000', null, lbl || ': truncate fails');
+  return next throws_ok($q$truncate public.shifts$q$, '0A000', null, lbl || ': plain truncate fails (foreign key from sales)');
   return next throws_ok($q$update public.shifts set id = gen_random_uuid() where id = pg_temp.sid(62)$q$, '23000', null, lbl || ': update of id fails');
   return next throws_ok($q$update public.shifts set cashier_id = pg_temp.uid('c2') where id = pg_temp.sid(11)$q$, '23000', null, lbl || ': update of cashier_id fails');
   return next throws_ok($q$update public.shifts set opened_at = opened_at + interval '1 minute' where id = pg_temp.sid(11)$q$, '23000', null, lbl || ': update of opened_at fails');

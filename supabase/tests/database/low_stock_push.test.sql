@@ -71,6 +71,9 @@ begin
   return res;
 end $f$;
 
+-- The shift every pg_temp.sell sale belongs to (#107).
+insert into public.shifts (id, cashier_id, opened_at, opening_float) values ('c0000000-0000-0000-0000-000000000061', '00000000-0000-0000-0000-0000000000c1', '2026-11-01 00:00:00+00', 0);
+
 create function pg_temp.item(n int) returns uuid language sql as $$
   select ('10000000-0000-0061-0000-' || lpad(n::text, 12, '0'))::uuid $$;
 create function pg_temp.bid(n int, k int) returns uuid language sql as $$

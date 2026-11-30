@@ -1,5 +1,5 @@
 begin;
-select plan(249);
+select plan(251);
 
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 insert into auth.users (id, email) values
@@ -16,6 +16,14 @@ insert into public.items (id, name, unit) values
   ('10000000-0000-0000-0000-000000000001', 'Tomato Paste 400g', '400g tin'),
   ('10000000-0000-0000-0000-000000000002', 'Sardines', '125g tin');
 update public.items set active = false where id = '10000000-0000-0000-0000-000000000002';
+-- Every sale needs a real shift of the same cashier, open at its device_time (#107). Shift 01
+-- is c1's (opened early enough for the 2020 device_time below); the signed-in admin, buyer and
+-- c2 cases below sell on their own shifts, because the caller becomes the sale's cashier.
+insert into public.shifts (id, cashier_id, opened_at, opening_float) values
+  ('c0000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', '2020-01-01 00:00:00+00', 0),
+  ('c0000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a1', '2020-01-01 00:00:00+00', 0),
+  ('c0000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b1', '2020-01-01 00:00:00+00', 0),
+  ('c0000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-0000000000c2', '2020-01-01 00:00:00+00', 0);
 
 -- Schema
 select has_table('public', 'sales', 'sales table exists');
@@ -56,7 +64,9 @@ select col_is_fk('public', 'sale_lines', 'item_id', 'item_id references items');
 select is((select confdeltype::text from pg_constraint where conrelid = 'public.sales'::regclass and contype = 'f' and confrelid = 'public.profiles'::regclass), 'r', 'cashier FK is on delete restrict');
 select is((select confdeltype::text from pg_constraint where conrelid = 'public.sale_lines'::regclass and contype = 'f' and confrelid = 'public.sales'::regclass), 'r', 'sale FK is on delete restrict');
 select is((select confdeltype::text from pg_constraint where conrelid = 'public.sale_lines'::regclass and contype = 'f' and confrelid = 'public.items'::regclass), 'r', 'item FK is on delete restrict');
-select is((select count(*)::int from pg_constraint where conrelid = 'public.sales'::regclass and contype = 'f'), 1, 'sales has no foreign key besides cashier_id (shift_id has none, see #107)');
+select col_is_fk('public', 'sales', 'shift_id', 'shift_id references shifts (#107)');
+select is((select confdeltype::text from pg_constraint where conrelid = 'public.sales'::regclass and contype = 'f' and confrelid = 'public.shifts'::regclass), 'r', 'shift FK is on delete restrict');
+select is((select count(*)::int from pg_constraint where conrelid = 'public.sales'::regclass and contype = 'f'), 2, 'sales has exactly two foreign keys: cashier_id and shift_id');
 select has_table('public', 'shifts', 'the shifts table exists (added by #15)');
 select has_index('public', 'sales', 'sales_cashier_id_idx', array['cashier_id'], 'index on sales (cashier_id)');
 select has_index('public', 'sales', 'sales_shift_id_idx', array['shift_id'], 'index on sales (shift_id)');
@@ -108,33 +118,33 @@ select throws_ok($$insert into public.sales (id, cashier_id, shift_id, device_ti
 insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000016', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2020-02-03 04:05:06+00', 'cash');
 select is((select device_time::text from public.sales where id = 'a0000000-0000-0000-0000-000000000016'), '2020-02-03 04:05:06+00', 'device_time is stored exactly as sent');
 select ok((select device_time < created_at from public.sales where id = 'a0000000-0000-0000-0000-000000000016'), 'device_time may differ from created_at');
--- Shift (deferred to #107)
-select lives_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000017', '00000000-0000-0000-0000-0000000000c1', gen_random_uuid(), '2026-11-14 10:00:00+00', 'cash')$$, 'a random shift_id that matches nothing is accepted for now (replaced by #107)');
+-- Shift (the rules are covered in depth by sale_shift_rules.test.sql, #107)
+select throws_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000017', '00000000-0000-0000-0000-0000000000c1', gen_random_uuid(), '2026-11-14 10:00:00+00', 'cash')$$, '23503', null, 'a random shift_id that matches nothing is rejected by the foreign key');
 select throws_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000018', '00000000-0000-0000-0000-0000000000c1', null, '2026-11-14 10:00:00+00', 'cash')$$, '23502', null, 'a null shift_id is rejected');
 -- Who the sale belongs to
 reset role;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
-insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000019', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
+insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000019', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-0000000000a1', '2026-11-14 10:00:00+00', 'cash');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000019'), '00000000-0000-0000-0000-0000000000a1', 'admin inserting with another cashier_id gets the caller');
-insert into public.sales (id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000020', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
+insert into public.sales (id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000020', 'c0000000-0000-0000-0000-0000000000a1', '2026-11-14 10:00:00+00', 'cash');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000020'), '00000000-0000-0000-0000-0000000000a1', 'admin inserting without cashier_id gets the caller');
-insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
+insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-0000000000a1', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
 select ok((select created_at > '2025-01-01' from public.sales where id = 'a0000000-0000-0000-0000-000000000021'), 'admin: a sent created_at of 2020-01-01 is ignored');
 reset role;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}', true);
-insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000022', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
+insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000022', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-0000000000b1', '2026-11-14 10:00:00+00', 'cash');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000022'), '00000000-0000-0000-0000-0000000000b1', 'buyer inserting with another cashier_id gets the caller');
-insert into public.sales (id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000023', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
+insert into public.sales (id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000023', 'c0000000-0000-0000-0000-0000000000b1', '2026-11-14 10:00:00+00', 'cash');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000023'), '00000000-0000-0000-0000-0000000000b1', 'buyer inserting without cashier_id gets the caller');
-insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000024', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
+insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000024', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-0000000000b1', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
 select ok((select created_at > '2025-01-01' from public.sales where id = 'a0000000-0000-0000-0000-000000000024'), 'buyer: a sent created_at of 2020-01-01 is ignored');
 reset role;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c2","role":"authenticated"}', true);
-insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000025', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
+insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000025', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000002', '2026-11-14 10:00:00+00', 'cash');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000025'), '00000000-0000-0000-0000-0000000000c2', 'cashier inserting with another cashier_id gets the caller');
-insert into public.sales (id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000026', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
+insert into public.sales (id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000026', 'c0000000-0000-0000-0000-000000000002', '2026-11-14 10:00:00+00', 'cash');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000026'), '00000000-0000-0000-0000-0000000000c2', 'cashier inserting without cashier_id gets the caller');
-insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000027', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
+insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000027', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000002', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
 select ok((select created_at > '2025-01-01' from public.sales where id = 'a0000000-0000-0000-0000-000000000027'), 'cashier: a sent created_at of 2020-01-01 is ignored');
 reset role;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
@@ -142,10 +152,10 @@ select throws_ok($$insert into public.sales (id, shift_id, device_time, payment_
 reset role;
 select set_config('request.jwt.claims', '', true);
 select throws_ok($$insert into public.sales (id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000029', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash')$$, '23502', null, 'no cashier_id and no claims is rejected');
-insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000030', '00000000-0000-0000-0000-0000000000c2', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
+insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, created_at) values ('a0000000-0000-0000-0000-000000000030', '00000000-0000-0000-0000-0000000000c2', 'c0000000-0000-0000-0000-000000000002', '2026-11-14 10:00:00+00', 'cash', '2020-01-01 00:00:00+00');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000030'), '00000000-0000-0000-0000-0000000000c2', 'no signed-in user keeps the cashier_id it sends');
 select is((select created_at::text from public.sales where id = 'a0000000-0000-0000-0000-000000000030'), '2020-01-01 00:00:00+00', 'no signed-in user keeps the created_at it sends');
-select throws_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-0000000000ff', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash')$$, '23503', null, 'a cashier_id that is not a profile is rejected');
+select throws_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-0000000000ff', gen_random_uuid(), '2026-11-14 10:00:00+00', 'cash')$$, '23503', 'insert or update on table "sales" violates foreign key constraint "sales_cashier_id_fkey"', 'a cashier_id that is not a profile is rejected by the cashier foreign key (the shift is unknown too, so the shift rules leave it to the constraints)');
 select throws_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000032', null, 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash')$$, '23502', null, 'a null cashier_id with no signed-in user is rejected');
 insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000033', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');
 reset role;

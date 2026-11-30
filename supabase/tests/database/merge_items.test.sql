@@ -134,6 +134,8 @@ select pg_temp.mkbatch(3, 2, '2026-02-15 00:00:00+00', 55, 8, 8, 'queued', 3);
 select pg_temp.mkbatch(4, 2, null, 70, 3, 3, 'queued');
 select pg_temp.mksub(1, 2);
 select pg_temp.mksub(2, 2);
+insert into public.shifts (id, cashier_id, opened_at, opening_float)
+values ('c0000000-0000-0058-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', '2026-11-01 00:00:00+00', 0);
 insert into public.sales (id, cashier_id, shift_id, device_time, payment_method)
 values ('a0000000-0000-0058-0000-000000000001', '00000000-0000-0000-0000-0000000000c1',
   'c0000000-0000-0058-0000-000000000001', '2026-11-14 10:00:00+00', 'cash');

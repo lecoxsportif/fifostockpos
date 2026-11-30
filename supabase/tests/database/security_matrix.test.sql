@@ -306,7 +306,7 @@ select pg_temp.s('inventory_batches', 'delete', 'delete from public.inventory_ba
 select pg_temp.s('sales', 'select', 'select * from public.sales', 8,
   'ok:8', 'ok:0', 'ok:1', 'ok:0', 'P', 'ok:8');
 select pg_temp.s('sales', 'insert',
-  $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, payment_reference) values (gen_random_uuid(), {u}, {shift}, now(), 'cash', 'ref-new')$q$, null,
+  $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method, payment_reference) values (gen_random_uuid(), {u}, {shift}, '2026-11-14 10:00:00+00', 'cash', 'ref-new')$q$, null,
   'RLS', 'RLS', 'ok:1', 'RLS', 'P', 'ok:1');
 select pg_temp.s('sales', 'update', $q$update public.sales set payment_method = 'card'$q$, null,
   'P', 'P', 'P', 'P', 'P', 'ERR:23000:sales is append-only');
@@ -588,7 +588,8 @@ insert into m_funcs values
   ('close_shift', false, true), ('current_app_role', true, true),
   ('shift_totals', false, false), ('raise_cash_variance_flag', false, false),
   ('handle_new_user', false, false), ('purchase_submissions_before_write', false, false),
-  ('sales_before_insert', false, false), ('sale_lines_before_insert', false, false),
+  ('sales_before_insert', false, false), ('sales_shift_rules', false, false),
+  ('sale_lines_before_insert', false, false),
   ('prevent_sales_change', false, false), ('sale_lines_allocate', false, false),
   ('sale_lines_raise_flags', false, false), ('prevent_flags_change', false, false),
   ('refunds_before_insert', false, false), ('refunds_return_stock', false, false),
@@ -1089,7 +1090,7 @@ select is((select buyer_id::text from public.purchase_submissions where id = '20
   '00000000-0000-0000-0000-0000000000b1', 'the stored submission belongs to Buyer A [own]');
 select is((select count(*)::int from public.purchase_submissions where buyer_id = '00000000-0000-0000-0000-0000000000b2'), 1,
   'Buyer B gains no submission (still only the seeded one)');
-select is(pg_temp.run('cashier_a', $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a1000000-0000-0000-0000-00000000f001', '00000000-0000-0000-0000-0000000000c2', '51000000-0000-0000-0000-0000000000c1', now(), 'cash')$q$, true),
+select is(pg_temp.run('cashier_a', $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a1000000-0000-0000-0000-00000000f001', '00000000-0000-0000-0000-0000000000c2', '51000000-0000-0000-0000-0000000000c1', '2026-11-14 10:00:00+00', 'cash')$q$, true),
   'ok:1', 'Cashier A inserts a sale naming Cashier B: no error');
 select is((select cashier_id::text from public.sales where id = 'a1000000-0000-0000-0000-00000000f001'),
   '00000000-0000-0000-0000-0000000000c1', 'the stored sale belongs to Cashier A [own]');
@@ -1156,7 +1157,7 @@ select is(pg_temp.run('cashier_b', $q$insert into public.refunds (id, sale_line_
 -- refund creates all of them; Admin reads them, the Cashier reads 0 rows.
 create temp table b1_before as
   select quantity_remaining as q from public.inventory_batches where id = '30000000-0000-0000-0000-000000000001';
-select is(pg_temp.run('cashier_a', $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a1000000-0000-0000-0000-00000000f101', '00000000-0000-0000-0000-0000000000c1', '51000000-0000-0000-0000-0000000000c1', now(), 'cash')$q$, true),
+select is(pg_temp.run('cashier_a', $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a1000000-0000-0000-0000-00000000f101', '00000000-0000-0000-0000-0000000000c1', '51000000-0000-0000-0000-0000000000c1', '2026-11-14 10:00:00+00', 'cash')$q$, true),
   'ok:1', 'Cashier A inserts a sale');
 select is(pg_temp.run('cashier_a', $q$insert into public.sale_lines (id, sale_id, item_id, quantity, charged_unit_price) values ('b1000000-0000-0000-0000-00000000f101', 'a1000000-0000-0000-0000-00000000f101', '10000000-0000-0000-0000-000000000001', 1, 100)$q$, true),
   'ok:1', 'Cashier A inserts a line below the batch price');
@@ -1240,7 +1241,7 @@ select is(pg_temp.run('inactive_cashier', 'select * from public.sales'), 'ok:0',
 select is(pg_temp.run('inactive_cashier', 'select * from public.sale_lines'), 'ok:0', 'inactive Cashier reads 0 rows of sale_lines [0 rows]');
 select is(pg_temp.run('inactive_cashier', 'select * from public.refunds'), 'ok:0', 'inactive Cashier reads 0 rows of refunds [0 rows]');
 select is(pg_temp.run('inactive_cashier', 'select * from public.my_shifts'), 'ok:0', 'inactive Cashier reads 0 rows of my_shifts [0 rows]');
-select is(pg_temp.run('inactive_cashier', $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values (gen_random_uuid(), {u}, {shift}, now(), 'cash')$q$),
+select is(pg_temp.run('inactive_cashier', $q$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values (gen_random_uuid(), {u}, {shift}, '2026-11-14 10:00:00+00', 'cash')$q$),
   pg_temp.expand('RLS', 'sales'), 'inactive Cashier cannot insert a sale [RLS]');
 update public.profiles set active = true where id = '00000000-0000-0000-0000-0000000000c3';
 select is(pg_temp.run('inactive_cashier', 'select * from public.sales'), 'ok:1', 'reactivated, the same user reads their sale again [own]');

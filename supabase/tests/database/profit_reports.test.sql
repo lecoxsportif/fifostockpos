@@ -114,7 +114,7 @@ create function pg_temp.refund(r int, n int, q numeric, m text, dt text) returns
     pg_temp.uid('c1'), dt::timestamptz) $$;
 
 insert into public.shifts (id, cashier_id, opened_at, opening_float)
-values (pg_temp.id('50000000', 1), pg_temp.uid('c1'), '2026-11-01 08:00:00+00', 0);
+values (pg_temp.id('50000000', 1), pg_temp.uid('c1'), '2026-10-01 08:00:00+00', 0);
 
 -- ---------------------------------------------------------------------------------------
 -- Worked example. Rice: B1 (cost 100, price 150, 10 units) approved before B2 (cost 120,
