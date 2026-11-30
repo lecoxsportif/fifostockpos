@@ -33,6 +33,7 @@ pnpm test:schema    # check the shared zod schemas against the live local databa
 pnpm test:storage   # HTTP tests of the photo bucket (scripts/storage-e2e.mjs)
 pnpm test:auth      # sign-up, sign-in and seed tests (scripts/auth-e2e.mjs)
 pnpm test:offline   # two tills selling offline, uploaded in either order (scripts/offline-concurrency-e2e.mjs)
+pnpm test:approve   # two sessions approving the same or different submissions at once (scripts/approve-concurrency-e2e.mjs)
 supabase stop       # stop the stack
 ```
 
@@ -335,6 +336,19 @@ What it covers (each scenario uses a fresh item with batch 1: 10 units, cost 400
 Not covered: the PowerSync Service and the real phone connector in the loop (#185; `pnpm test:powersync` covers the stream and the upload path), two-session SQL concurrency, 20 repeats and deadlock cases (#110), and shift rules on sales (#107). It does not run in CI yet (#184) and is not part of `pnpm test` or `pnpm test:db`.
 
 Leftover data: sales, lines, allocations, shortfalls and flags are append-only and cannot be deleted, so each run leaves its rows, two new cashier users (`e2e-offline-*@fifostockpos.test`) and its items (name `e2e offline ...`). Running it again is safe, and it never reads or changes the seed users, items or stock. `supabase db reset` clears the leftovers.
+
+## Approve concurrency test (#106)
+
+`pnpm test:approve` (`scripts/approve-concurrency-e2e.mjs`, `node:test`, Node built-ins only) proves with two real database sessions (two `docker exec psql` processes, as the Admin) that concurrent `approve_submission` calls are safe. Session A keeps its transaction open for 2 seconds and session B starts 0.7 seconds in, so B must wait for A's locks (each iteration checks that B took at least 1 second). Each scenario runs 20 times with a fresh item and fresh submissions:
+
+- The same pending submission approved from both sessions: one batch with `cost_price` 400, `selling_price` 550 and quantity 10 of 10; one session succeeds and the other fails with `55000` ("submission is already approved"), never a deadlock (`40P01`), a unique violation (`23505`) or a timeout.
+- Approve and reject of the same submission (both orders): exactly one wins, the loser fails with `55000`; the submission ends `approved` with one batch and no reason, or `rejected` with no batch and the reason.
+- Two submissions of one item with no batch: both succeed, one `active` and one `queued` batch, the `queued` one not older than the `active` one.
+- The same with an item that already has an `active` batch: it stays the only `active` one, unchanged, and two new `queued` batches appear.
+
+Needs Docker, `supabase start` and `supabase db reset` done. It uses fresh ids, so it can run twice in a row without a reset. Without Docker or with the database container stopped it exits non-zero within 10 seconds with one message saying to start Docker, run `supabase start` and `supabase db reset`. It refuses any container whose name does not start with `supabase_db_` (set `DB_CONTAINER` for another local name). A failing iteration names the scenario, the iteration number and the output of both sessions. It takes about 3 to 4 minutes. It does not run in CI (#184) and is not part of `pnpm test` or `pnpm test:db`.
+
+Leftover data: the audit log is append-only, so each run leaves its rows, one Admin user (`approve-e2e-*@example.com`) and its items (name `E2E approve ...`) until `supabase db reset`.
 
 ## Seed data (local development only)
 
