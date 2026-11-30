@@ -1,5 +1,5 @@
 begin;
-select plan(310);
+select plan(349);
 
 -- The security migration (#16) removes the PUBLIC execute default on new functions, so the
 -- temporary helpers below must be granted back to be callable after `set local role`.
@@ -80,6 +80,14 @@ begin
 end $$;
 create function pg_temp.flagid(n int) returns uuid language sql security definer as $$
   select f.id from public.flags f where f.type = 'cash_variance' and f.reference_id = pg_temp.sid(n) $$;
+create function pg_temp.fid(n int, k int) returns uuid language sql security definer as $$
+  select id from (select f.id, row_number() over (order by f.created_at, f.id) rn from public.flags f where f.type = 'cash_variance' and f.reference_id = pg_temp.sid(n)) x where rn = k $$;
+create function pg_temp.fdet(n int, k int) returns jsonb language sql security definer as $$
+  select f.details from public.flags f where f.id = pg_temp.fid(n, k) $$;
+create function pg_temp.fst(n int, k int) returns text language sql security definer as $$
+  select f.status::text || '/' || f.reference_type::text || '/' || (f.reference_id = pg_temp.sid(n))::text from public.flags f where f.id = pg_temp.fid(n, k) $$;
+create function pg_temp.fh(n int, k int) returns text language sql security definer as $$
+  select md5(to_jsonb(f)::text) from public.flags f where f.id = pg_temp.fid(n, k) $$;
 create temp table res (k text primary key, v text);
 grant all on res to public;
 
@@ -125,7 +133,9 @@ select col_is_fk('public', 'shifts', 'cashier_id', 'shifts.cashier_id references
 select is((select string_agg(confdeltype::text, ',') from pg_constraint where conrelid = 'public.shifts'::regclass and contype = 'f'), 'r', 'the cashier foreign key is on delete restrict');
 select has_index('public', 'shifts', 'shifts_cashier_id_opened_at_idx', array['cashier_id', 'opened_at'], 'index on shifts (cashier_id, opened_at)');
 select is((select count(*)::int from pg_indexes where schemaname = 'public' and indexname = 'shifts_one_open_per_cashier' and indexdef like '%UNIQUE%' and indexdef like '%(cashier_id)%' and indexdef like '%WHERE (closed_at IS NULL)%'), 1, 'one open shift per cashier: partial unique index exists');
-select is((select count(*)::int from pg_indexes where schemaname = 'public' and indexname = 'flags_one_per_shift' and indexdef like '%UNIQUE%' and indexdef like '%(reference_id)%' and indexdef like '%WHERE (type = ''cash_variance''%'), 1, 'flags_one_per_shift exists');
+select is((select count(*)::int from pg_indexes where schemaname = 'public' and indexname = 'flags_one_per_shift'), 0, 'flags_one_per_shift is gone (#117)');
+select is((select count(*)::int from pg_indexes where schemaname = 'public' and tablename = 'flags' and indexdef like '%UNIQUE%' and indexdef like '%cash_variance%'), 0, 'no unique index on cash_variance flags remains (#117)');
+select is((select count(*)::int from pg_indexes where schemaname = 'public' and indexname in ('flags_one_per_line_and_type', 'flags_one_per_refund')), 2, 'the per-line and refund unique indexes are untouched');
 select is((select count(*)::int from pg_constraint where conrelid = 'public.shifts'::regclass and conname = 'shifts_open_or_closed'), 1, 'the open-or-closed check exists');
 
 -- opening_float bounds (service key). e1..e3 keep their open shifts for later scenarios.
@@ -406,8 +416,9 @@ select pg_temp.who('a1');
 select is((select r::text from public.recalculate_shift(pg_temp.sid(21)) r), '(11000,-1000,0,0,t)', 'a second late sale of 300 changes the shift row');
 reset role;
 select pg_temp.who('');
-select is(pg_temp.nflags(21), 1, 'the flag count stays 1');
-select is(pg_temp.flagd(21), '{"counted_cash": 10000, "expected_cash": 10700, "cash_variance": -700}'::jsonb, 'the flag details are unchanged (a snapshot)');
+select is(pg_temp.nflags(21), 2, 'a changed variance raises a second flag');
+select is(pg_temp.fdet(21, 1), '{"counted_cash": 10000, "expected_cash": 10700, "cash_variance": -700}'::jsonb, 'the first flag keeps its details (a snapshot)');
+select is(pg_temp.fdet(21, 2), jsonb_build_object('counted_cash', 10000, 'expected_cash', 11000, 'cash_variance', -1000, 'supersedes_flag_id', pg_temp.fid(21, 1)), 'the second flag shows the current figure and points at the first');
 
 -- A late sale outside the shift window but with the shift_id is counted; another shift's is not
 select pg_temp.mkshift(22, 'f2', '2026-11-14 08:00:00+00', 0);
@@ -458,39 +469,169 @@ select pg_temp.who('');
 select is(pg_temp.rowh(24), (select v from res where k = 'h24'), 'no column changed');
 select is(pg_temp.col(24, 'recalculated_at'), '-', 'recalculated_at is still null');
 
--- An existing flag is never touched (f5): variance +500, then a late sale brings it to 0
+-- Cash variance refresh (#117): flags stay immutable, a changed variance raises a new flag
+-- A: open flag +500, a late sale brings the variance to 0: nothing raised, old flag untouched
 select pg_temp.who('');
-select pg_temp.mkshift(25, 'f4', '2026-11-14 09:00:00+00', 1000);
+select pg_temp.mkshift(201, 'f4', '2026-11-14 08:00:00+00', 1000);
 set local role authenticated;
 select pg_temp.who('f4');
-select lives_ok($$select * from public.close_shift(pg_temp.sid(25), 1500)$$, 'f4 closes a second shift with counted 1500');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(201), 1500)$$, 'shift 201 closes with counted 1500');
 reset role;
 select pg_temp.who('');
-select is(pg_temp.col(25, 'expected_cash') || '/' || pg_temp.col(25, 'cash_variance') || '/' || pg_temp.nflags(25)::text, '1000/500/1', 'variance +500 is flagged');
-select pg_temp.mksale(26, 25, 'cash', 'f4', '2026-11-14 09:30:00+00');
-select pg_temp.mkline(26, 26, 1, 500);
+select is(pg_temp.nflags(201)::text || '/' || pg_temp.fst(201, 1), '1/open/shift/true', 'variance +500 is flagged once');
+insert into res values ('h201', pg_temp.fh(201, 1));
+select pg_temp.mksale(201, 201, 'cash', 'f4', '2026-11-14 09:30:00+00');
+select pg_temp.mkline(201, 201, 1, 500);
 set local role authenticated;
 select pg_temp.who('a1');
-select is((select r::text from public.recalculate_shift(pg_temp.sid(25)) r), '(1500,0,0,0,t)', 'a late sale of 500 brings the variance to 0');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(201)) r), '(1500,0,0,0,t)', 'a late sale of 500 brings the variance to 0');
 reset role;
 select pg_temp.who('');
-select is(pg_temp.nflags(25)::text || '/' || pg_temp.flagf(25, 'status'), '1/open', 'the flag stays open and unique');
-select is(pg_temp.flagd(25), '{"counted_cash": 1500, "expected_cash": 1000, "cash_variance": 500}'::jsonb, 'the flag keeps its original details');
+select is(pg_temp.nflags(201), 1, 'variance 0 raises no new flag');
+select is(pg_temp.fh(201, 1), (select v from res where k = 'h201'), 'the old flag is byte-for-byte unchanged');
+select is(pg_temp.fst(201, 1), 'open/shift/true', 'the old flag is still open');
 set local role authenticated;
 select pg_temp.who('a1');
-select lives_ok($$select public.resolve_flag(pg_temp.flagid(25), 'checked')$$, 'the Admin resolves the flag');
+select is((select cash_variance from public.admin_shifts where id = pg_temp.sid(201)), 0::numeric, 'admin_shifts shows variance 0');
 reset role;
 select pg_temp.who('');
-select pg_temp.mksale(27, 25, 'cash', 'f4', '2026-11-14 09:40:00+00');
-select pg_temp.mkline(27, 27, 1, 200);
+-- B: +500, +200, +100 chain; unchanged recalculations raise nothing; resolve_flag works on a superseded open flag
+select pg_temp.who('');
+select pg_temp.mkshift(202, 'f4', '2026-11-14 08:00:00+00', 0);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(202), 500)$$, 'shift 202 closes with counted 500');
+reset role;
+select pg_temp.who('');
+insert into res values ('h202', pg_temp.fh(202, 1));
+select pg_temp.mksale(202, 202, 'cash', 'f4', '2026-11-14 09:30:00+00');
+select pg_temp.mkline(202, 202, 1, 300);
 set local role authenticated;
 select pg_temp.who('a1');
-select is((select r::text from public.recalculate_shift(pg_temp.sid(25)) r), '(1700,-200,0,0,t)', 'the variance changes again');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(202)) r), '(300,200,0,0,t)', 'the variance moves to +200');
 reset role;
 select pg_temp.who('');
-select is(pg_temp.nflags(25)::text || '/' || pg_temp.flagf(25, 'status'), '1/resolved', 'still one flag, still resolved, nothing new raised');
-select is(pg_temp.flagd(25), '{"counted_cash": 1500, "expected_cash": 1000, "cash_variance": 500}'::jsonb, 'the resolved flag keeps its original details');
-select is((select count(*)::int from public.flags where type = 'cash_variance' and status = 'open' and reference_id = pg_temp.sid(25)), 0, 'no flag was reopened or added');
+select is(pg_temp.nflags(202), 2, 'the shift now has two flags');
+select is(pg_temp.fst(202, 2), 'open/shift/true', 'the new flag is open, reference_type shift, reference_id the shift');
+select is(pg_temp.fdet(202, 2), jsonb_build_object('counted_cash', 500, 'expected_cash', 300, 'cash_variance', 200, 'supersedes_flag_id', pg_temp.fid(202, 1)), 'the new flag has the current figures and supersedes_flag_id');
+select is(pg_temp.fh(202, 1), (select v from res where k = 'h202'), 'the superseded flag is byte-for-byte unchanged');
+select is(pg_temp.fst(202, 1), 'open/shift/true', 'the superseded flag is still open');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(202)) r), '(300,200,0,0,f)', 'recalculating again changes nothing');
+reset role;
+select pg_temp.who('');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(202)) r), '(300,200,0,0,f)', 'and again');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(202), 2, 'two recalculations with an unchanged variance raise nothing');
+select pg_temp.mksale(203, 202, 'cash', 'f4', '2026-11-14 09:30:00+00');
+select pg_temp.mkline(203, 203, 1, 100);
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(202)) r), '(400,100,0,0,t)', 'the variance moves to +100');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(202), 3, 'three flags in the chain');
+select is(pg_temp.fdet(202, 3) -> 'supersedes_flag_id', to_jsonb(pg_temp.fid(202, 2)), 'the third points at the second');
+select is(pg_temp.fdet(202, 2) -> 'supersedes_flag_id', to_jsonb(pg_temp.fid(202, 1)), 'the second points at the first');
+select is(pg_temp.fdet(202, 3) -> 'cash_variance', '100'::jsonb, 'the third shows +100');
+set local role authenticated;
+select pg_temp.who('a1');
+select lives_ok($$select public.resolve_flag(pg_temp.fid(202, 1), 'checked')$$, 'the Admin resolves flag 1 of shift 202');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.fst(202, 1) || '/' || pg_temp.fst(202, 2), 'resolved/shift/true/open/shift/true', 'resolve_flag worked on the superseded flag and touched nothing else');
+-- C: a resolved flag is superseded by a new open flag and left as it is
+select pg_temp.who('');
+select pg_temp.mkshift(203, 'f4', '2026-11-14 08:00:00+00', 0);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(203), 500)$$, 'shift 203 closes with counted 500');
+reset role;
+select pg_temp.who('');
+set local role authenticated;
+select pg_temp.who('a1');
+select lives_ok($$select public.resolve_flag(pg_temp.fid(203, 1), 'checked')$$, 'the Admin resolves flag 1 of shift 203');
+reset role;
+select pg_temp.who('');
+insert into res values ('h203', pg_temp.fh(203, 1));
+select pg_temp.mksale(204, 203, 'cash', 'f4', '2026-11-14 09:30:00+00');
+select pg_temp.mkline(204, 204, 1, 300);
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(203)) r), '(300,200,0,0,t)', 'the variance moves to +200');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(203), 2, 'a new flag is raised after a resolved one');
+select is(pg_temp.fst(203, 2), 'open/shift/true', 'the new flag is open');
+select is(pg_temp.fdet(203, 2) -> 'supersedes_flag_id', to_jsonb(pg_temp.fid(203, 1)), 'it supersedes the resolved flag');
+select is(pg_temp.fh(203, 1), (select v from res where k = 'h203'), 'the resolved flag is unchanged');
+-- D: a resolved flag and a recalculation that gives the same variance raise nothing
+select pg_temp.who('');
+select pg_temp.mkshift(204, 'f4', '2026-11-14 08:00:00+00', 0);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(204), 500)$$, 'shift 204 closes with counted 500');
+reset role;
+select pg_temp.who('');
+set local role authenticated;
+select pg_temp.who('a1');
+select lives_ok($$select public.resolve_flag(pg_temp.fid(204, 1), 'checked')$$, 'the Admin resolves flag 1 of shift 204');
+reset role;
+select pg_temp.who('');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(204)) r), '(0,500,0,0,f)', 'recalculation with no change');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(204), 1, 'no new flag');
+-- E: a shift with no flag whose variance becomes non-zero gets its first flag, no supersedes key
+select pg_temp.who('');
+select pg_temp.mkshift(205, 'f4', '2026-11-14 08:00:00+00', 0);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(205), 0)$$, 'shift 205 closes with counted 0');
+reset role;
+select pg_temp.who('');
+select pg_temp.mksale(205, 205, 'cash', 'f4', '2026-11-14 09:30:00+00');
+select pg_temp.mkline(205, 205, 1, 700);
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(205)) r), '(700,-700,0,0,t)', 'a late sale of 700 gives variance -700');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(205), 1, 'the first flag is raised');
+select is((select string_agg(k, ',' order by k) from jsonb_object_keys(pg_temp.fdet(205, 1)) k), 'cash_variance,counted_cash,expected_cash', 'it has no supersedes_flag_id key');
+-- F: -500 flag, back to 0, then -500 again while the -500 flag is the latest: no new flag
+select pg_temp.mksale(206, 97, 'cash', 'f4', '2026-11-20 08:30:00+00');
+select pg_temp.mkline(206, 206, 1, 500);
+select pg_temp.who('');
+select pg_temp.mkshift(206, 'f4', '2026-11-20 08:00:00+00', 500);
+set local role authenticated;
+select pg_temp.who('f4');
+select lives_ok($$select * from public.close_shift(pg_temp.sid(206), 0)$$, 'shift 206 closes with counted 0');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(206)::text || '/' || (pg_temp.fdet(206, 1) -> 'cash_variance')::text, '1/-500', 'variance -500 is flagged');
+select pg_temp.mkref(201, 206, 1, 'cash', 'f4', '2026-11-20 09:00:00+00');
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(206)) r), '(0,0,0,0,t)', 'a late cash refund of 500 brings the variance to 0');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(206), 1, 'variance 0 raises nothing');
+select pg_temp.mksale(207, 206, 'cash', 'f4', '2026-11-14 09:30:00+00');
+select pg_temp.mkline(207, 207, 1, 500);
+set local role authenticated;
+select pg_temp.who('a1');
+select is((select r::text from public.recalculate_shift(pg_temp.sid(206)) r), '(500,-500,0,0,t)', 'a late sale of 500 brings it back to -500');
+reset role;
+select pg_temp.who('');
+select is(pg_temp.nflags(206), 1, 'back at the latest flag''s variance: no new flag (pinned behaviour)');
+select is((select count(*)::int from public.flags where type = 'cash_variance' and reference_id = pg_temp.sid(206) and status = 'open'), 1, 'the one flag is still open');
 
 -- Immutability: every caller, even the table owner. Open shift 62, closed shift 11.
 create function pg_temp.imm(lbl text) returns setof text language plpgsql as $$

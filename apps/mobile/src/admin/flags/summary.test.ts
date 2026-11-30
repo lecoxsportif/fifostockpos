@@ -62,6 +62,17 @@ describe("summarize", () => {
     );
   });
 
+  it("cash_variance: a superseding flag with supersedes_flag_id reads the same", () => {
+    expect(
+      summarize("cash_variance", {
+        expected_cash: 10000,
+        counted_cash: 9800,
+        cash_variance: -200,
+        supersedes_flag_id: "f0000000-0000-0000-0000-000000000001",
+      }),
+    ).toBe("Expected GHS 100.00, counted GHS 98.00, variance GHS 2.00 short");
+  });
+
   it("photo_suspect: one phrase per reason, and the gap in the right unit", () => {
     const s = (gap: number) =>
       summarize("photo_suspect", { reasons: ["time_gap"], gap_seconds: gap });
