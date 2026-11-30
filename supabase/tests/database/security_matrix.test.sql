@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2879);
+select plan(2893);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -585,7 +585,7 @@ insert into m_funcs values
   ('approve_submission', false, true), ('reject_submission', false, true),
   ('resolve_flag', false, true), ('recalculate_shift', false, true),
   ('admin_profit_report', false, true), ('admin_profit_report_items', false, true),
-  ('close_shift', false, true), ('current_app_role', true, true),
+  ('close_shift', false, true), ('record_sale', false, true), ('current_app_role', true, true),
   ('shift_totals', false, false), ('raise_cash_variance_flag', false, false),
   ('handle_new_user', false, false), ('purchase_submissions_before_write', false, false),
   ('sales_before_insert', false, false), ('sales_shift_rules', false, false),
@@ -775,6 +775,22 @@ insert into ovr values
 -- Push notification (#61). register_device_token and unregister_device_token are for signed-in
 -- users (an Admin registers; any signed-in user may remove their own row on sign-out). The
 -- internal functions are executable by nobody, service_role included.
+-- record_sale (#109): only a signed-in cashier records a sale; every other signed-in principal
+-- gets 42501 from the function before anything is written. The cashier cells use their own
+-- shift (device_time 09:00 is inside it); service_role and the owner use the Admin a1's shift
+-- with cashier_id a1 (no signed-in user, so the sent cashier_id is kept); no_sub has no cashier
+-- at all and hits the not-null constraint.
+select pg_temp.f('record_sale', 'execute',
+  $q$select public.record_sale(
+    jsonb_build_object('id', gen_random_uuid(), 'cashier_id', {u}, 'shift_id', {shift},
+      'device_time', '2026-11-14 09:00:00+00'::timestamptz, 'payment_method', 'cash'),
+    jsonb_build_array(jsonb_build_object('id', gen_random_uuid(),
+      'item_id', '10000000-0000-0000-0000-000000000001', 'quantity', 1, 'charged_unit_price', 150)))$q$,
+  'ERR:42501:only a cashier can record a sale', 'ERR:42501:only a cashier can record a sale',
+  'ok:1', 'ERR:42501:only a cashier can record a sale', 'PF', 'ok:1', 'ok:1');
+insert into ovr values ('record_sale', 'execute', 'no_sub',
+  'ERR:23502:null value in column "cashier_id" of relation "sales" violates not-null constraint');
+
 select pg_temp.f('register_device_token', 'execute',
   $q$select public.register_device_token('ExponentPushToken[matrixreg]')$q$,
   'ok:1', 'ERR:42501:only an active admin can register a device',

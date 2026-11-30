@@ -190,6 +190,8 @@ select set_config('request.jwt.claims', '', true);
 select is((select count(*)::int from public.sales where id = 'a0000000-0000-0000-0000-000000000035'), 1, 'no new row after another cashier re-sent the sale');
 select is((select cashier_id::text from public.sales where id = 'a0000000-0000-0000-0000-000000000035'), '00000000-0000-0000-0000-0000000000c1', 'the stored sale still belongs to the original cashier');
 select throws_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000035', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash')$$, '23505', null, 'inserting the same sale id without on conflict fails');
+-- A direct insert of a sale with no lines still succeeds; public.record_sale (#109) is the way to
+-- avoid that. Closing the direct path is #227.
 select lives_ok($$insert into public.sales (id, cashier_id, shift_id, device_time, payment_method) values ('a0000000-0000-0000-0000-000000000036', '00000000-0000-0000-0000-0000000000c1', 'c0000000-0000-0000-0000-000000000001', '2026-11-14 10:00:00+00', 'cash')$$, 'a sale with zero lines is accepted (see #109)');
 select is((select count(*)::int from public.sale_lines where sale_id = 'a0000000-0000-0000-0000-000000000036'), 0, 'that sale has no lines');
 -- Idempotent sync (sale lines)
