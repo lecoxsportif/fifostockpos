@@ -519,28 +519,44 @@ describe("SaleLine", () => {
     quantity: 2,
     chargedUnitPrice: 650,
   };
+  const MAX = Number.MAX_SAFE_INTEGER;
 
   it("accepts a valid line", () => {
     expect(SaleLineSchema.parse(valid).chargedUnitPrice).toBe(650);
   });
 
-  it("rejects bad ids, quantity and price", () => {
-    expect(failedFields(SaleLineSchema, { ...valid, id: "x" })).toEqual(["id"]);
-    expect(failedFields(SaleLineSchema, { ...valid, saleId: "x" })).toEqual([
-      "saleId",
-    ]);
-    expect(failedFields(SaleLineSchema, { ...valid, quantity: 0 })).toEqual([
-      "quantity",
-    ]);
-    expect(failedFields(SaleLineSchema, { ...valid, quantity: 1.5 })).toEqual([
-      "quantity",
-    ]);
-    expect(
-      failedFields(SaleLineSchema, { ...valid, chargedUnitPrice: 6.5 }),
-    ).toEqual(["chargedUnitPrice"]);
-    expect(
-      failedFields(SaleLineSchema, { ...valid, chargedUnitPrice: -650 }),
-    ).toEqual(["chargedUnitPrice"]);
+  it("rejects ids that are not UUIDs", () => {
+    for (const key of ["id", "saleId", "itemId"]) {
+      expect(failedFields(SaleLineSchema, { ...valid, [key]: "x" })).toEqual([
+        key,
+      ]);
+    }
+  });
+
+  it("accepts quantity 1 and the maximum, rejects the rest", () => {
+    for (const quantity of [1, MAX]) {
+      expect(SaleLineSchema.safeParse({ ...valid, quantity }).success).toBe(
+        true,
+      );
+    }
+    for (const quantity of [0, -1, 1.5, NaN, Infinity, MAX + 1]) {
+      expect(failedFields(SaleLineSchema, { ...valid, quantity })).toEqual([
+        "quantity",
+      ]);
+    }
+  });
+
+  it("accepts price 0 (free item) and the maximum, rejects the rest", () => {
+    for (const chargedUnitPrice of [0, MAX]) {
+      expect(
+        SaleLineSchema.safeParse({ ...valid, chargedUnitPrice }).success,
+      ).toBe(true);
+    }
+    for (const chargedUnitPrice of [-1, 6.5, NaN, Infinity, MAX + 1]) {
+      expect(
+        failedFields(SaleLineSchema, { ...valid, chargedUnitPrice }),
+      ).toEqual(["chargedUnitPrice"]);
+    }
   });
 });
 
@@ -554,6 +570,7 @@ describe("Sale", () => {
   };
   const valid = {
     id: id(6),
+    shiftId: id(7),
     lines: [line],
     paymentMethod: "mobile_money",
     paymentReference: "MM-12345",
@@ -565,6 +582,47 @@ describe("Sale", () => {
     expect(
       SaleSchema.safeParse({ ...valid, paymentReference: undefined }).success,
     ).toBe(true);
+  });
+
+  it("requires shiftId to be a UUID, without checking the shift", () => {
+    expect(failedFields(SaleSchema, { ...valid, shiftId: undefined })).toEqual([
+      "shiftId",
+    ]);
+    for (const shiftId of ["x", ""]) {
+      expect(failedFields(SaleSchema, { ...valid, shiftId })).toEqual([
+        "shiftId",
+      ]);
+    }
+    expect(SaleSchema.parse(valid).shiftId).toBe(id(7));
+  });
+
+  it("rejects blank payment references", () => {
+    for (const paymentReference of ["", "   ", "\t\n"]) {
+      expect(failedFields(SaleSchema, { ...valid, paymentReference })).toEqual([
+        "paymentReference",
+      ]);
+    }
+  });
+
+  it("keeps a reference with surrounding spaces as sent", () => {
+    const r = SaleSchema.parse({ ...valid, paymentReference: " MM-12345 " });
+    expect(r.paymentReference).toBe(" MM-12345 ");
+  });
+
+  it("rejects a null payment reference (omitted means undefined)", () => {
+    expect(
+      failedFields(SaleSchema, { ...valid, paymentReference: null }),
+    ).toEqual(["paymentReference"]);
+  });
+
+  it("strips cashierId and createdAt, which the database sets", () => {
+    const r = SaleSchema.parse({
+      ...valid,
+      cashierId: id(8),
+      createdAt: "2026-11-13T11:00:00Z",
+    });
+    expect(r).not.toHaveProperty("cashierId");
+    expect(r).not.toHaveProperty("createdAt");
   });
 
   it("rejects an empty sale", () => {
@@ -579,7 +637,7 @@ describe("Sale", () => {
     ).toEqual(["lines.0.quantity"]);
   });
 
-  it("requires a valid payment method, non-empty reference, ISO time, UUID", () => {
+  it("requires a valid payment method, ISO time, UUID", () => {
     expect(
       failedFields(SaleSchema, { ...valid, paymentMethod: undefined }),
     ).toEqual(["paymentMethod"]);
@@ -587,12 +645,19 @@ describe("Sale", () => {
       failedFields(SaleSchema, { ...valid, paymentMethod: "cheque" }),
     ).toEqual(["paymentMethod"]);
     expect(
-      failedFields(SaleSchema, { ...valid, paymentReference: "" }),
-    ).toEqual(["paymentReference"]);
-    expect(
       failedFields(SaleSchema, { ...valid, deviceTime: "yesterday" }),
     ).toEqual(["deviceTime"]);
     expect(failedFields(SaleSchema, { ...valid, id: "nope" })).toEqual(["id"]);
+  });
+
+  it("reports every broken rule at once", () => {
+    expect(
+      failedFields(SaleSchema, {
+        ...valid,
+        shiftId: undefined,
+        paymentReference: "  ",
+      }).sort(),
+    ).toEqual(["paymentReference", "shiftId"]);
   });
 });
 

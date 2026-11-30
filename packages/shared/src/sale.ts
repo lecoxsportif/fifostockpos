@@ -8,20 +8,35 @@ import {
 } from "./primitives";
 
 export const SaleLineSchema = z.object({
-  id: UuidSchema,
+  id: UuidSchema, // DB: sale_lines.id
   saleId: UuidSchema, // DB: sale_id
   itemId: UuidSchema, // DB: item_id
-  quantity: PositiveQuantitySchema,
+  quantity: PositiveQuantitySchema, // DB: quantity
   chargedUnitPrice: PesewasSchema, // DB: charged_unit_price
 });
 export type SaleLine = z.infer<typeof SaleLineSchema>;
 
+/**
+ * The client input: what a phone sends. The stored row also has `cashier_id`
+ * and `created_at`, which the database sets for signed-in users
+ * (`sales_before_insert`), so Sale has no `cashierId` or `createdAt`; zod
+ * strips them if sent. No second "stored row" schema exists (nothing reads one).
+ */
 export const SaleSchema = z.object({
-  id: UuidSchema,
+  id: UuidSchema, // DB: sales.id
+  /** Not checked for existence, being open or the cashier (no foreign key until #107). */
+  shiftId: UuidSchema, // DB: shift_id
   lines: z.array(SaleLineSchema).min(1),
   paymentMethod: PaymentMethodSchema, // DB: payment_method
-  /** Optional, but never an empty string. */
-  paymentReference: z.string().min(1).optional(), // DB: payment_reference
+  /**
+   * Optional, but never empty or whitespace-only (table check
+   * `sales_payment_reference_not_blank`). Validates only; the value is not
+   * trimmed. Omitted means `undefined`; `null` is not accepted.
+   */
+  paymentReference: z
+    .string()
+    .refine((v) => !/^\s*$/.test(v))
+    .optional(), // DB: payment_reference
   deviceTime: IsoTimestampSchema, // DB: device_time
 });
 export type Sale = z.infer<typeof SaleSchema>;

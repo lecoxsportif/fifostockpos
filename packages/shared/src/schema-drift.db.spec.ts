@@ -143,11 +143,6 @@ const exceptions: Exception[] = [
       "taken from the signed-in user by the server; Sale has no cashierId",
   },
   {
-    name: "sales.shift_id",
-    side: "database",
-    reason: "set when the sale is stored; Sale has no shiftId",
-  },
-  {
     name: "refunds.cashier_id",
     side: "database",
     reason:
