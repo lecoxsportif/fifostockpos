@@ -1,6 +1,6 @@
-import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, StyleSheet, View } from "react-native";
 import { useDataLayer } from "../../auth/provider";
 import { Alert, Button, Screen } from "../../auth/ui";
 import {
@@ -53,11 +53,23 @@ export function MakolaScreen() {
     alive.current = true;
     return () => {
       alive.current = false;
-      // Leaving without a save (Cancel, hardware Back, unmount) deletes the photo.
-      if (!saved.current && photoRef.current)
+      // Leaving without a save deletes the photo. While a save is in flight the
+      // save decides: submit() deletes the file if the save does not happen.
+      if (!saved.current && !busy.current && photoRef.current)
         deletePhotoFile(photoRef.current.path);
     };
   }, []);
+
+  // Hardware Back is ignored while a save is in flight; otherwise it leaves as usual.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => busy.current,
+      );
+      return () => sub.remove();
+    }, []),
+  );
 
   if (!layer) {
     return (
@@ -100,6 +112,7 @@ export function MakolaScreen() {
   };
 
   const cancelForm = () => {
+    if (busy.current) return; // saving: stay on the form
     if (photoRef.current) deletePhotoFile(photoRef.current.path);
     setPhotoBoth(null);
     leave();
@@ -140,7 +153,12 @@ export function MakolaScreen() {
         return;
       }
       const fresh = await layer.items.get(item.id);
-      if (!alive.current) return;
+      if (!alive.current) {
+        // The screen went away before the save started: no save, no photo.
+        busy.current = false;
+        deletePhotoFile(current.path);
+        return;
+      }
       if (!fresh || !fresh.active) {
         release();
         setAlert(`"${item.name}" is not active any more. Choose another item.`);
@@ -160,10 +178,13 @@ export function MakolaScreen() {
       });
       // From here the photo queue owns the file.
       saved.current = true;
-      router.dismissTo({ pathname: "/intake", params: { saved: "1" } });
+      if (alive.current)
+        router.dismissTo({ pathname: "/intake", params: { saved: "1" } });
     } catch {
       release();
+      // Left while saving and the save failed: nothing will use the file.
       if (alive.current) setAlert(SAVE_FAILED);
+      else deletePhotoFile(current.path);
     }
   };
 

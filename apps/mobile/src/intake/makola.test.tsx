@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { makolaUnitCost } from "@fifostockpos/shared";
 import { router } from "expo-router";
+import { BackHandler } from "react-native";
 import {
   act,
   fireEvent,
@@ -929,6 +930,171 @@ describe("F. leaving without saving", () => {
     memfs.setFailDelete(true);
     await press("Cancel");
     expect(await screen.findByText("Intake home")).toBeTruthy();
+    expect(photoFiles()).toHaveLength(1);
+  });
+});
+
+describe("I. leaving while a save is in flight (#142)", () => {
+  /** The Android back button: the handlers the screen registered; true means it was handled. */
+  const hardwareBack = () => {
+    const handlers: (() => boolean | null | undefined)[] = [];
+    jest.spyOn(BackHandler, "addEventListener").mockImplementation(((
+      _event: string,
+      handler: () => boolean | null | undefined,
+    ) => {
+      handlers.push(handler);
+      return { remove: () => handlers.splice(handlers.indexOf(handler), 1) };
+    }) as never);
+    return async () => {
+      let handled: unknown;
+      await act(async () => {
+        handled = handlers.at(-1)?.();
+      });
+      return handled === true;
+    };
+  };
+
+  /** recordMakola that settles only when the test says so. */
+  function gateRecord(ctx: Ctx) {
+    const real = ctx.layer.submissions.recordMakola.bind(ctx.layer.submissions);
+    let finish!: (ok: boolean) => void;
+    const spy = jest
+      .spyOn(ctx.layer.submissions, "recordMakola")
+      .mockImplementation(async (input) => {
+        const ok = await new Promise<boolean>((r) => (finish = r));
+        if (!ok) throw new Error("disk full");
+        return real(input);
+      });
+    return { spy, finish: (ok: boolean) => act(async () => finish(ok)) };
+  }
+  const startSave = async (ctx: Ctx) => {
+    const gate = gateRecord(ctx);
+    await fullForm();
+    await submit();
+    await screen.findByRole("button", { name: "Saving..." });
+    await waitForCall(gate.spy);
+    return gate;
+  };
+  const waitForCall = async (spy: jest.SpyInstance) => {
+    for (let i = 0; i < 50 && spy.mock.calls.length === 0; i++)
+      await act(async () => undefined);
+  };
+
+  it("I1: Cancel while Saving does nothing: the form stays, the file stays, no delete", async () => {
+    const ctx = await mount();
+    const gate = await startSave(ctx);
+    await press("Cancel");
+    expect(screen.getByRole("header", { name: "Makola" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Saving..." })).toBeTruthy();
+    expect(photoFiles()).toHaveLength(1);
+    await gate.finish(true);
+    await screen.findByText("Intake home");
+  });
+
+  it("I2: hardware Back while Saving is ignored: the form stays, the file stays", async () => {
+    const back = hardwareBack();
+    const ctx = await mount({ url: "/intake" });
+    await screen.findByText("Intake home");
+    await press("Makola");
+    const gate = await startSave(ctx);
+    expect(await back()).toBe(true);
+    expect(screen.getByRole("header", { name: "Makola" })).toBeTruthy();
+    expect(photoFiles()).toHaveLength(1);
+    await gate.finish(true);
+    await screen.findByText(SAVED_TEXT);
+  });
+
+  it("I3: recordMakola resolving after the Back press leaves 1 submission, 1 queue row, the file, and the saved notice", async () => {
+    const back = hardwareBack();
+    const ctx = await mount({ url: "/intake" });
+    await screen.findByText("Intake home");
+    await press("Makola");
+    const gate = await startSave(ctx);
+    const path = photoFiles()[0]!;
+    await back();
+    await press("Cancel");
+    await gate.finish(true);
+    expect(await screen.findByText(SAVED_TEXT)).toBeTruthy();
+    expect(screen).toHavePathname("/intake");
+    expect(submissionRows(ctx.db)).toHaveLength(1);
+    expect(queueRows(ctx.db)).toHaveLength(1);
+    expect(photoFiles()).toEqual([path]);
+  });
+
+  it("I4: unmounting during a save that succeeds keeps the file and saves 1 row", async () => {
+    const ctx = await mount();
+    const gate = await startSave(ctx);
+    await act(async () => screen.unmount());
+    expect(photoFiles()).toHaveLength(1);
+    await gate.finish(true);
+    expect(submissionRows(ctx.db)).toHaveLength(1);
+    expect(queueRows(ctx.db)).toHaveLength(1);
+    expect(photoFiles()).toHaveLength(1);
+  });
+
+  it("I5: unmounting during a save that fails leaves 0 rows and deletes the file", async () => {
+    const ctx = await mount();
+    const gate = await startSave(ctx);
+    await act(async () => screen.unmount());
+    expect(photoFiles()).toHaveLength(1);
+    await gate.finish(false);
+    expect(submissionRows(ctx.db)).toHaveLength(0);
+    expect(queueRows(ctx.db)).toHaveLength(0);
+    expect(photoFiles()).toEqual([]);
+  });
+
+  it("I6: unmounting during the pre-save checks never calls recordMakola and deletes the file", async () => {
+    const ctx = await mount();
+    const record = jest.spyOn(ctx.layer.submissions, "recordMakola");
+    let release!: () => void;
+    const realGet = ctx.layer.items.get.bind(ctx.layer.items);
+    const get = jest
+      .spyOn(ctx.layer.items, "get")
+      .mockImplementation(async (id) => {
+        await new Promise<void>((r) => (release = r));
+        return realGet(id);
+      });
+    await fullForm();
+    await submit();
+    await waitForCall(get);
+    await act(async () => screen.unmount());
+    expect(photoFiles()).toHaveLength(1);
+    await act(async () => release());
+    expect(record).not.toHaveBeenCalled();
+    expect(submissionRows(ctx.db)).toHaveLength(0);
+    expect(photoFiles()).toEqual([]);
+  });
+
+  it("I7: after a failed save with the screen open, Cancel works again and deletes the photo", async () => {
+    const ctx = await mount();
+    const gate = await startSave(ctx);
+    await gate.finish(false);
+    await screen.findByText("Could not save. Try again.");
+    await press("Cancel");
+    expect(await screen.findByText("Intake home")).toBeTruthy();
+    expect(photoFiles()).toEqual([]);
+    expect(submissionRows(ctx.db)).toHaveLength(0);
+  });
+
+  it("I8: with no save in flight, hardware Back is not handled by the screen (it leaves and deletes the photo)", async () => {
+    const back = hardwareBack();
+    await mount({ url: "/intake" });
+    await screen.findByText("Intake home");
+    await press("Makola");
+    await takePhoto();
+    expect(await back()).toBe(false);
+    await act(async () => testRouter.back());
+    expect(await screen.findByText("Intake home")).toBeTruthy();
+    expect(photoFiles()).toEqual([]);
+  });
+
+  it("I9: a delete failure while leaving after a failed unmounted save does not throw", async () => {
+    const ctx = await mount();
+    const gate = await startSave(ctx);
+    await act(async () => screen.unmount());
+    memfs.setFailDelete(true);
+    await gate.finish(false);
+    expect(submissionRows(ctx.db)).toHaveLength(0);
     expect(photoFiles()).toHaveLength(1);
   });
 });
