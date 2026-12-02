@@ -264,6 +264,43 @@ describe("A. list", () => {
       expect(c.getByText(t)).toBeTruthy();
   });
 
+  it("A3b: a Buyer with a name shows `Buyer <name>`", async () => {
+    server.rows = [sub("s1", { profiles: { display_name: "Kofi Mensah" } })];
+    await mountApprovals();
+    const c = within(card("s1"));
+    expect(c.getByText("Buyer Kofi Mensah")).toBeTruthy();
+    expect(c.queryByText("Buyer 3f9a1c2e")).toBeNull();
+  });
+
+  it.each([
+    ["a null name", { profiles: { display_name: null } }],
+    ["a blank name", { profiles: { display_name: "   " } }],
+    ["a null embed", { profiles: null }],
+    ["a missing embed", {}],
+  ])("A3c: %s shows the first 8 characters of the id", async (_n, o) => {
+    server.rows = [sub("s1", o)];
+    await mountApprovals();
+    const c = within(card("s1"));
+    expect(c.getByText("Buyer 3f9a1c2e")).toBeTruthy();
+    expect(c.queryByText("Buyer ")).toBeNull();
+  });
+
+  it("A3d: an 80-character name is cut to two lines and the buttons keep their size", async () => {
+    const long = "Abena Serwaa Boateng-Mensah ".repeat(3).trim().slice(0, 80);
+    server.rows = [sub("s1", { profiles: { display_name: long } })];
+    await mountApprovals();
+    const c = within(card("s1"));
+    const label = c.getByText(`Buyer ${long}`);
+    expect(label.props.numberOfLines).toBe(2);
+    for (const b of c.getAllByRole("button")) {
+      const flat = Object.assign(
+        {},
+        ...[b.props.style].flat(Infinity).filter(Boolean),
+      ) as { minHeight?: number; height?: number };
+      expect(flat.minHeight ?? flat.height ?? 0).toBeGreaterThanOrEqual(48);
+    }
+  });
+
   it("A3: a null barcode shows `Barcode: none`", async () => {
     server.rows = [sub("s1", { items: item({ barcode: null }) })];
     await mountApprovals();

@@ -46,6 +46,15 @@ describe("A. texts and time", () => {
     expect(buyerLabel("3f9a1c2e-1111-4222-8333-444455556666")).toBe(
       "Buyer 3f9a1c2e",
     );
+    expect(buyerLabel("3f9a1c2e-1111-4222-8333-444455556666", null)).toBe(
+      "Buyer 3f9a1c2e",
+    );
+    expect(buyerLabel("3f9a1c2e-1111-4222-8333-444455556666", "Kofi")).toBe(
+      "Buyer Kofi",
+    );
+    expect(buyerLabel("3f9a1c2e-1111-4222-8333-444455556666", "   ")).toBe(
+      "Buyer 3f9a1c2e",
+    );
     expect(itemLabel("Tomato Paste", "400g tin")).toBe(
       "Tomato Paste (400g tin)",
     );

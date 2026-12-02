@@ -22,6 +22,7 @@ const MIN_PASSWORD_LENGTH = 8;
 const MAX_USERS = 200;
 // Same rule as the check constraint profiles_display_name_valid (migration 20261203000000).
 const MAX_NAME_LENGTH = 80;
+// eslint-disable-next-line no-control-regex
 const NAME_CONTROL = /[\u0001-\u001f\u007f-\u009f\u2028\u2029]/;
 const ROLES = ["admin", "buyer", "cashier"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -230,9 +231,8 @@ async function create(actor: string, body: Record<string, unknown>) {
   const password = parsePassword(body.password);
   const role = parseRole(body.role);
   // Checked before the user is made, so a bad name creates nothing.
-  const displayName = body.display_name === undefined
-    ? null
-    : parseName(body.display_name, true);
+  const displayName =
+    body.display_name === undefined ? null : parseName(body.display_name, true);
 
   const res = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
     method: "POST",

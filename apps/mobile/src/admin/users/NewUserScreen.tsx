@@ -10,6 +10,7 @@ import {
   ROLE_LABEL,
   roleText,
   validateEmail,
+  validateName,
   validatePassword,
   validateRole,
   type UserRole,
@@ -20,6 +21,7 @@ import { PasswordField } from "./PasswordField";
 export function NewUserScreen() {
   const { reportError } = useAdminConnection();
   const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -44,6 +46,7 @@ export function NewUserScreen() {
     : submitted
       ? validateEmail(email)
       : null;
+  const nameError = submitted ? validateName(name) : null;
   const passwordError = submitted ? validatePassword(password) : null;
   const roleError = submitted ? validateRole(role) : null;
 
@@ -55,6 +58,7 @@ export function NewUserScreen() {
     setCreated(null);
     if (
       validateEmail(email) ||
+      validateName(name) ||
       validatePassword(password) ||
       validateRole(role)
     )
@@ -62,12 +66,14 @@ export function NewUserScreen() {
     busyRef.current = true;
     setBusy(true);
     const sent = email.trim();
+    const sentName = name.trim();
     try {
       const res = await getAdminApi().invokeFunction("admin-users", {
         action: "create",
         email: sent,
         password,
         role,
+        ...(sentName === "" ? {} : { display_name: sentName }),
       });
       let made: { email?: unknown; role?: unknown } = {};
       try {
@@ -81,6 +87,7 @@ export function NewUserScreen() {
         `User created: ${typeof made.email === "string" ? made.email : sent.toLowerCase()}, ${roleText(madeRole as UserRole)}`,
       );
       setPassword("");
+      setName("");
       setSubmitted(false);
       setEmailTaken(false);
     } catch (e) {
@@ -119,6 +126,24 @@ export function NewUserScreen() {
         {emailError ? (
           <Text accessibilityRole="alert" style={ui.fieldError}>
             {emailError}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.field}>
+        <Text style={ui.label}>Name (optional)</Text>
+        <TextInput
+          accessibilityLabel="Name (optional)"
+          value={name}
+          onChangeText={(t) => {
+            setName(t);
+            setCreated(null);
+          }}
+          autoCorrect={false}
+          style={ui.input}
+        />
+        {nameError ? (
+          <Text accessibilityRole="alert" style={ui.fieldError}>
+            {nameError}
           </Text>
         ) : null}
       </View>

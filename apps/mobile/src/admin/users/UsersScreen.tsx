@@ -92,7 +92,12 @@ export function UsersScreen() {
               onPress={() => router.push(`/admin/users/${u.id}` as never)}
               style={styles.row}
             >
-              <Text style={styles.email}>{u.email}</Text>
+              {u.display_name ? (
+                <Text style={styles.email}>{u.display_name}</Text>
+              ) : null}
+              <Text style={u.display_name ? undefined : styles.email}>
+                {u.email}
+              </Text>
               <Text>{`${roleText(u.role)} - ${u.active ? "Active" : "Inactive"}`}</Text>
               {u.id === data.self ? <Text style={styles.you}>You</Text> : null}
             </Pressable>

@@ -260,7 +260,9 @@ function ApprovalCard({
   return (
     <View testID={`approval-${row.id}`} style={styles.card}>
       <Text style={ui.label}>{modeLabel(row.mode)}</Text>
-      <Text>{buyerLabel(row.buyerId)}</Text>
+      <Text numberOfLines={2} ellipsizeMode="tail">
+        {buyerLabel(row.buyerId, row.buyerName)}
+      </Text>
       <View style={styles.itemRow}>
         <Text style={styles.item}>
           {itemLabel(row.item.name, row.item.unit)}

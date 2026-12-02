@@ -1,5 +1,6 @@
 import { AdminApiError } from "../api";
 import { MIN_PASSWORD_LENGTH } from "../constants";
+import { MAX_NAME_LENGTH } from "./model";
 
 export const GENERIC = "Something went wrong. Try again.";
 
@@ -17,6 +18,7 @@ const BY_CODE: Record<string, string> = {
   not_found: "This user no longer exists",
   weak_password: `Use at least ${MIN_PASSWORD_LENGTH} characters`,
   forbidden: "You are not allowed to do this",
+  invalid_name: `Use 1 to ${MAX_NAME_LENGTH} characters, without line breaks`,
 };
 
 /** Maps by the Edge Function's `code` first, then by `kind`; never by HTTP status. */

@@ -28,6 +28,7 @@ const uid = (n: number) =>
 const mk = (n: number, o: Partial<AdminUser> = {}): AdminUser => ({
   id: uid(n),
   email: `user${n}@x.com`,
+  display_name: null,
   role: "cashier",
   active: true,
   created_at: "2026-11-01T10:00:00Z",
@@ -71,12 +72,26 @@ function serve(a: FakeAdminApi): Server {
         const u = mk(server.users.length + 100, {
           email: String(body.email).toLowerCase(),
           role: body.role as AdminUser["role"],
+          display_name:
+            typeof body.display_name === "string" ? body.display_name : null,
         });
         server.users.push(u);
         return {
           status: 201,
-          body: { id: u.id, email: u.email, role: u.role, active: true },
+          body: {
+            id: u.id,
+            email: u.email,
+            role: u.role,
+            active: true,
+            display_name: u.display_name,
+          },
         };
+      }
+      case "set_display_name": {
+        const u = find();
+        if (!u) return fnError(404, "not_found");
+        u.display_name = (body.display_name as string | null) ?? null;
+        return { body: { id: u.id, display_name: u.display_name } };
       }
       case "set_role": {
         const u = find();
@@ -750,5 +765,171 @@ describe("C. user screen and actions", () => {
     expect(screen.queryByText("anna@x.com")).toBeNull();
     await press("Try again");
     expect(screen.getByText("anna@x.com")).toBeTruthy();
+  });
+});
+
+// ---- N. names (#168) --------------------------------------------------------
+
+describe("N. names", () => {
+  it("N1: the list shows the name with the e-mail; a user without a name shows the e-mail only", async () => {
+    server.users = [
+      me(),
+      mk(1, { email: "kofi@x.com", display_name: "Kofi Mensah" }),
+      mk(2, { email: "plain@x.com" }),
+    ];
+    await mountList();
+    const row = within(screen.getByRole("button", { name: "Open kofi@x.com" }));
+    expect(row.getByText("Kofi Mensah")).toBeTruthy();
+    expect(row.getByText("kofi@x.com")).toBeTruthy();
+    const plain = within(
+      screen.getByRole("button", { name: "Open plain@x.com" }),
+    );
+    expect(plain.getByText("plain@x.com")).toBeTruthy();
+    expect(plain.queryByText("null")).toBeNull();
+  });
+
+  it("N2: the list tolerates a missing or blank display_name", async () => {
+    server.users = [
+      me(),
+      { ...mk(1, { email: "old@x.com" }), display_name: undefined } as never,
+      mk(2, { email: "blank@x.com", display_name: "   " }),
+    ];
+    await mountList();
+    expect(screen.getByText("old@x.com")).toBeTruthy();
+    expect(screen.getByText("blank@x.com")).toBeTruthy();
+  });
+
+  it("N3: a created user with a name: the request, the list and the user screen show it", async () => {
+    await mountList();
+    await press("New user");
+    await type("Email", "anna@x.com");
+    await type("Name (optional)", "  Ama O'Neil ");
+    await type("Temporary password", "temp-pass-1");
+    await press("Buyer");
+    await press("Create");
+    expect(sent("create")).toEqual([
+      {
+        action: "create",
+        email: "anna@x.com",
+        password: "temp-pass-1",
+        role: "buyer",
+        display_name: "Ama O'Neil",
+      },
+    ]);
+    expect(value("Name (optional)")).toBe("");
+    await press("Back");
+    const row = within(screen.getByRole("button", { name: "Open anna@x.com" }));
+    expect(row.getByText("Ama O'Neil")).toBeTruthy();
+    await press("Open anna@x.com");
+    expect(screen.getByText("Ama O'Neil")).toBeTruthy();
+    expect(value("Name")).toBe("Ama O'Neil");
+  });
+
+  it("N4: creating without a name sends no display_name", async () => {
+    await mountNew();
+    await type("Email", "anna@x.com");
+    await type("Name (optional)", "   ");
+    await type("Temporary password", "temp-pass-1");
+    await press("Cashier");
+    await press("Create");
+    expect(sent("create")[0]).not.toHaveProperty("display_name");
+  });
+
+  it("N5: a name over 80 characters is blocked before the call, with a message", async () => {
+    await mountNew();
+    await type("Email", "anna@x.com");
+    await type("Name (optional)", "a".repeat(81));
+    await type("Temporary password", "temp-pass-1");
+    await press("Cashier");
+    await press("Create");
+    expect(reasonFor("Use at most 80 characters")).toBeTruthy();
+    expect(sent("create")).toHaveLength(0);
+    await type("Name (optional)", "a".repeat(80));
+    await press("Create");
+    expect(sent("create")).toHaveLength(1);
+  });
+
+  it("N6: a name with a line break is blocked", async () => {
+    await mountNew();
+    await type("Email", "anna@x.com");
+    await type("Name (optional)", "Ama\nMensah");
+    await type("Temporary password", "temp-pass-1");
+    await press("Cashier");
+    await press("Create");
+    expect(
+      reasonFor("Remove the line breaks and special characters"),
+    ).toBeTruthy();
+    expect(sent("create")).toHaveLength(0);
+  });
+
+  it("N7: the user screen sets, changes and clears the name (own name included)", async () => {
+    const u = mk(1, { email: "anna@x.com" });
+    server.users = [me(), u];
+    await mountUser(u);
+    expect(value("Name")).toBe("");
+    await type("Name", "  Ama ");
+    await press("Save name");
+    expect(sent("set_display_name")).toEqual([
+      { action: "set_display_name", id: u.id, display_name: "Ama" },
+    ]);
+    expect(screen.getByText("Name saved")).toBeTruthy();
+    expect(value("Name")).toBe("Ama");
+    await type("Name", "Yaw");
+    await press("Save name");
+    expect(u.display_name).toBe("Yaw");
+    await type("Name", "   ");
+    await press("Save name");
+    expect(sent("set_display_name")[2]).toEqual({
+      action: "set_display_name",
+      id: u.id,
+      display_name: null,
+    });
+    expect(u.display_name).toBeNull();
+    expect(screen.getByText("Name removed")).toBeTruthy();
+  });
+
+  it("N8: an Admin can set their own name", async () => {
+    await mount(ACCOUNTS.admin, `/admin/users/${ME}`);
+    await type("Name", "Efua");
+    await press("Save name");
+    expect(sent("set_display_name")).toEqual([
+      { action: "set_display_name", id: ME, display_name: "Efua" },
+    ]);
+    expect(screen.getByText("Name saved")).toBeTruthy();
+  });
+
+  it("N9: a failed save shows the error in the Alert and the field keeps what was typed", async () => {
+    const u = mk(1, { email: "anna@x.com", display_name: "Old" });
+    server.users = [me(), u];
+    await mountUser(u);
+    server.errors.set_display_name = [fnError(500, "server_error")];
+    await type("Name", "New name");
+    await press("Save name");
+    expect(screen.getByText("Something went wrong. Try again.")).toBeTruthy();
+    expect(value("Name")).toBe("New name");
+    expect(u.display_name).toBe("Old");
+  });
+
+  it("N10: the server's invalid_name is shown", async () => {
+    const u = mk(1, { email: "anna@x.com" });
+    server.users = [me(), u];
+    await mountUser(u);
+    server.errors.set_display_name = [fnError(400, "invalid_name")];
+    await type("Name", "Ama");
+    await press("Save name");
+    expect(
+      screen.getByText("Use 1 to 80 characters, without line breaks"),
+    ).toBeTruthy();
+    expect(value("Name")).toBe("Ama");
+  });
+
+  it("N11: the client validates before calling", async () => {
+    const u = mk(1, { email: "anna@x.com" });
+    server.users = [me(), u];
+    await mountUser(u);
+    await type("Name", "a".repeat(81));
+    await press("Save name");
+    expect(reasonFor("Use at most 80 characters")).toBeTruthy();
+    expect(sent("set_display_name")).toHaveLength(0);
   });
 });

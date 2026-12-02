@@ -37,7 +37,7 @@ const res = (
 describe("A. the queue requests and their parsing", () => {
   it("A1: the path is exactly decision 4", () => {
     expect(QUEUE_PATH).toBe(
-      "purchase_submissions?select=id,mode,quantity,unit_cost,total_paid,photo_path,buyer_id,captured_at,created_at,items(id,name,unit,barcode,created_by,creator:profiles!created_by(role),inventory_batches(count))&status=eq.pending&order=created_at.asc,id.asc&limit=20",
+      "purchase_submissions?select=id,mode,quantity,unit_cost,total_paid,photo_path,buyer_id,captured_at,created_at,profiles!buyer_id(display_name),items(id,name,unit,barcode,created_by,creator:profiles!created_by(role),inventory_batches(count))&status=eq.pending&order=created_at.asc,id.asc&limit=20",
     );
   });
 
@@ -74,6 +74,29 @@ describe("A. the queue requests and their parsing", () => {
       photoPath: "b/s1.jpg",
       item: { createdBy: "u", creatorRole: "buyer" },
     });
+  });
+
+  it("reads the buyer name from the profiles embed (object, null, missing, blank or odd)", async () => {
+    const out = await parseQueue(
+      res([
+        sub({ id: "a", profiles: { display_name: "  Kofi Mensah " } }),
+        sub({ id: "b", profiles: { display_name: null } }),
+        sub({ id: "c", profiles: null }),
+        sub({ id: "d" }),
+        sub({ id: "e", profiles: { display_name: "   " } }),
+        sub({ id: "f", profiles: [] }),
+        sub({ id: "g", profiles: { display_name: 5 } }),
+      ]),
+    );
+    expect(out.rows.map((r) => r.buyerName)).toEqual([
+      "Kofi Mensah",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("an empty list: */0", async () => {

@@ -43,7 +43,9 @@ export function formatClock(d: Date): string {
 export const modeLabel = (mode: "melchior" | "makola") =>
   mode === "melchior" ? "Melchior" : "Makola";
 
-export const buyerLabel = (buyerId: string) => `Buyer ${buyerId.slice(0, 8)}`;
+/** `Buyer <name>`, or `Buyer <first 8 characters of the id>` when there is no name. */
+export const buyerLabel = (buyerId: string, name: string | null = null) =>
+  `Buyer ${name !== null && name.trim() !== "" ? name.trim() : buyerId.slice(0, 8)}`;
 
 export const itemLabel = (name: string, unit: string) => `${name} (${unit})`;
 

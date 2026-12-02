@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { Alert, Button } from "../../auth/ui";
+import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Button, styles as ui } from "../../auth/ui";
 import { getAdminApi } from "../../runtime";
 import { AdminScreen } from "../AdminScreen";
 import { useAdminConnection } from "../connection";
@@ -10,6 +10,7 @@ import {
   ROLES,
   ROLE_LABEL,
   roleText,
+  validateName,
   validatePassword,
   type AdminUser,
   type UserRole,
@@ -66,11 +67,14 @@ function UserActions({ initial, self }: { initial: AdminUser; self: string }) {
   const [user, setUser] = useState<AdminUser>(initial);
   const [mode, setMode] = useState<Mode>("idle");
   const [password, setPassword] = useState("");
+  const [nameDraft, setNameDraft] = useState(initial.display_name ?? "");
+  const [nameError, setNameError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingName, setSavingName] = useState(false);
   const busyRef = useRef(false);
   const mounted = useRef(true);
   const reportRef = useRef(reportError);
@@ -190,6 +194,54 @@ function UserActions({ initial, self }: { initial: AdminUser; self: string }) {
     }
   }
 
+  /** Sets, changes or clears the name. On a failure the field keeps what was typed. */
+  async function saveName() {
+    if (busyRef.current) return;
+    setResult(null);
+    setError(null);
+    const invalid = validateName(nameDraft);
+    setNameError(invalid);
+    if (invalid) return;
+    const sent = nameDraft.trim();
+    busyRef.current = true;
+    setBusy(true);
+    setSavingName(true);
+    try {
+      const res = await getAdminApi().invokeFunction("admin-users", {
+        action: "set_display_name",
+        id: user.id,
+        display_name: sent === "" ? null : sent,
+      });
+      let answer: { display_name?: unknown } = {};
+      try {
+        answer = JSON.parse(await res.text());
+      } catch {
+        // The change was made; show what was sent.
+      }
+      if (!mounted.current) return;
+      const saved =
+        typeof answer.display_name === "string"
+          ? answer.display_name
+          : answer.display_name === null || sent === ""
+            ? null
+            : sent;
+      setUser((u) => ({ ...u, display_name: saved }));
+      setNameDraft(saved ?? "");
+      setResult(saved === null ? "Name removed" : "Name saved");
+    } catch (e) {
+      if (!mounted.current) return;
+      const mapped = mapUserError(e);
+      if (mapped.connection) reportRef.current(e);
+      else setError(mapped.message);
+    } finally {
+      busyRef.current = false;
+      if (mounted.current) {
+        setBusy(false);
+        setSavingName(false);
+      }
+    }
+  }
+
   const cancel = () => {
     if (busyRef.current) return;
     setPending(null);
@@ -212,13 +264,44 @@ function UserActions({ initial, self }: { initial: AdminUser; self: string }) {
   return (
     <AdminScreen title="User">
       <View style={styles.gap}>
-        <Text style={styles.email}>{user.email}</Text>
+        {user.display_name ? (
+          <Text style={styles.email}>{user.display_name}</Text>
+        ) : null}
+        <Text style={user.display_name ? undefined : styles.email}>
+          {user.email}
+        </Text>
         <Text>{`${roleText(user.role)} - ${user.active ? "Active" : "Inactive"}`}</Text>
         {isSelf ? <Text style={styles.you}>You</Text> : null}
       </View>
       <View accessibilityLiveRegion="polite" style={styles.gap}>
         {result ? <Text style={styles.result}>{result}</Text> : null}
         {error ? <Alert>{error}</Alert> : null}
+      </View>
+
+      <View style={styles.gap}>
+        <Text style={ui.label}>Name</Text>
+        <TextInput
+          accessibilityLabel="Name"
+          value={nameDraft}
+          onChangeText={(t) => {
+            setNameDraft(t);
+            setNameError(null);
+          }}
+          editable={!busy}
+          autoCorrect={false}
+          style={ui.input}
+        />
+        {nameError ? (
+          <Text accessibilityRole="alert" style={ui.fieldError}>
+            {nameError}
+          </Text>
+        ) : null}
+        <Button
+          title={savingName ? "Saving..." : "Save name"}
+          secondary
+          disabled={busy}
+          onPress={() => void saveName()}
+        />
       </View>
 
       {pending ? (

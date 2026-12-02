@@ -3,6 +3,7 @@ import { APPROVALS_PAGE_SIZE } from "../constants";
 
 export const QUEUE_PATH =
   "purchase_submissions?select=id,mode,quantity,unit_cost,total_paid,photo_path,buyer_id,captured_at,created_at," +
+  "profiles!buyer_id(display_name)," +
   "items(id,name,unit,barcode,created_by,creator:profiles!created_by(role),inventory_batches(count))" +
   `&status=eq.pending&order=created_at.asc,id.asc&limit=${APPROVALS_PAGE_SIZE}`;
 
@@ -31,6 +32,8 @@ export interface QueueRow {
   totalPaid: number | null;
   photoPath: string | null;
   buyerId: string;
+  /** The Buyer's name; null when none, blank or the profile was not readable. */
+  buyerName: string | null;
   capturedAt: string;
   createdAt: string;
   item: QueueItem;
@@ -77,6 +80,12 @@ function parseRow(raw: unknown): QueueRow {
   const total = raw.total_paid ?? null;
   if (total !== null && !isSafeInt(total)) throw bad();
   if (mode === "makola" && total === null) throw bad();
+  // An object or null; anything else (or a blank name) shows the id label instead.
+  const buyer = raw.profiles;
+  const buyerName =
+    isObject(buyer) && isStr(buyer.display_name) && buyer.display_name.trim()
+      ? buyer.display_name.trim()
+      : null;
   const it = raw.items;
   if (!isObject(it)) throw bad();
   if (!isStr(it.id) || !isStr(it.name) || !isStr(it.unit)) throw bad();
@@ -93,6 +102,7 @@ function parseRow(raw: unknown): QueueRow {
     totalPaid: total,
     photoPath: strOrNull(raw.photo_path),
     buyerId: buyer_id,
+    buyerName,
     capturedAt: captured_at,
     createdAt: created_at,
     item: {
