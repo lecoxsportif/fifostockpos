@@ -302,7 +302,7 @@ select is((pg_temp.entry('user_created', pg_temp.u('e1'))).after,
   (select to_jsonb(p) from public.profiles p where p.id = pg_temp.u('e1')),
   'assign: after is the profile');
 select is((select array_agg(k order by k) from jsonb_object_keys((pg_temp.entry('user_created', pg_temp.u('e1'))).after) k),
-  array['active', 'created_at', 'id', 'role'], 'assign: after has id, role, active and created_at only');
+  array['active', 'created_at', 'display_name', 'id', 'role'], 'assign: after has id, role, active, created_at and display_name only');
 select is(pg_temp.call('service_role', format('select public.admin_assign_new_user(%L, %L, %L)',
   pg_temp.u('a2'), pg_temp.u('e1'), 'buyer')), 'ok', 'assigning the same role again is accepted');
 select is(pg_temp.n('user_created', pg_temp.u('e1')), 1::bigint, 'a no-op assign writes no entry');

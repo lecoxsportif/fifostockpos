@@ -51,15 +51,15 @@ on conflict do nothing;
 
 -- The on_auth_user_created trigger made the profiles with a null role.
 update public.profiles p
-set role = v.role::public.app_role, active = v.active
+set role = v.role::public.app_role, active = v.active, display_name = v.display_name
 from (values
-  ('5eed0000-0000-4000-8000-000000000001'::uuid, 'admin', true),
-  ('5eed0000-0000-4000-8000-000000000002'::uuid, 'buyer', true),
-  ('5eed0000-0000-4000-8000-000000000003'::uuid, 'cashier', true),
-  ('5eed0000-0000-4000-8000-000000000004'::uuid, 'cashier', false),
-  ('5eed0000-0000-4000-8000-000000000005'::uuid, 'cashier', true),
-  ('5eed0000-0000-4000-8000-000000000006'::uuid, 'buyer', true)
-) as v (id, role, active)
+  ('5eed0000-0000-4000-8000-000000000001'::uuid, 'admin', true, 'Admin Efua'),
+  ('5eed0000-0000-4000-8000-000000000002'::uuid, 'buyer', true, 'Buyer Kofi'),
+  ('5eed0000-0000-4000-8000-000000000003'::uuid, 'cashier', true, 'Cashier Abena'),
+  ('5eed0000-0000-4000-8000-000000000004'::uuid, 'cashier', false, 'Cashier Yaa'),
+  ('5eed0000-0000-4000-8000-000000000005'::uuid, 'cashier', true, 'Cashier Esi'),
+  ('5eed0000-0000-4000-8000-000000000006'::uuid, 'buyer', true, 'Buyer Yaw')
+) as v (id, role, active, display_name)
 where p.id = v.id;
 
 insert into public.items (id, name, barcode, unit, reorder_threshold, target_stock, active)

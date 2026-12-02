@@ -49,7 +49,7 @@ delete from public.inventory_batches where id::text like '5eed%';
 delete from public.purchase_submissions where id::text like '5eed%';
 delete from public.items where id::text like '5eed%';
 delete from auth.users where id::text like '5eed%';
-select plan(2893);
+select plan(2906);
 
 -- Security matrix (issue #16). The matrix of who may do what is written out below as literal
 -- data. It is not computed from the catalogs it is checked against. Legend of the expected
@@ -245,7 +245,7 @@ language sql as $$
   values (obj, op, sql, total, a, b, c, n, an, sv, c4) $$;
 
 -- profiles
-select pg_temp.s('profiles', 'select', 'select id, role, active from public.profiles', 9,
+select pg_temp.s('profiles', 'select', 'select id, role, active, display_name from public.profiles', 9,
   'ok:9', 'ok:1', 'ok:1', 'ok:1', 'P', 'ok:9');
 select pg_temp.s('profiles', 'insert', $q$insert into public.profiles (id) values (gen_random_uuid())$q$, null,
   'P', 'P', 'P', 'P', 'P', null);
@@ -602,7 +602,7 @@ insert into m_funcs values
   ('item_price_state_refresh', false, false), ('item_price_state_sync', false, false),
   ('adjust_stock', false, true), ('inventory_batches_set_active', false, false),
   ('admin_assign_new_user', false, false), ('admin_set_user_role', false, false),
-  ('admin_set_user_active', false, false), ('audit_write', false, false),
+  ('admin_set_user_active', false, false), ('admin_set_user_display_name', false, false), ('audit_write', false, false),
   ('admin_merge_items', false, true), ('purchase_submissions_redirect_merged', false, false),
   ('register_device_token', false, true), ('unregister_device_token', false, true),
   ('low_stock_dispatch', false, false), ('low_stock_sync', false, false),
@@ -825,6 +825,10 @@ select pg_temp.f('admin_set_user_role', 'execute',
   'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 select pg_temp.f('admin_set_user_active', 'execute',
   $q$select public.admin_set_user_active('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000d1', false)$q$,
+  'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
+
+select pg_temp.f('admin_set_user_display_name', 'execute',
+  $q$select public.admin_set_user_display_name('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000d1', 'Ama')$q$,
   'PF', 'PF', 'PF', 'PF', 'PF', 'ok:1');
 
 -- Audit log (#45). audit_write: nobody but the owner, service_role included.

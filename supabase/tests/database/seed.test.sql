@@ -1,5 +1,5 @@
 begin;
-select plan(51);
+select plan(52);
 
 -- The dev seed (#21, #127, supabase/seed.sql). `supabase test db` does not reset, so the seed is
 -- present when this file runs; this file does not delete it.
@@ -28,6 +28,11 @@ select is((select role::text from public.profiles where id = '5eed0000-0000-4000
 select is(
   (select array_agg(active order by id) from public.profiles where id::text like '5eed0000-%'),
   array[true, true, true, false, true, true], 'only the inactive cashier is not active');
+
+select is(
+  (select array_agg(display_name order by id) from public.profiles where id::text like '5eed0000-%'),
+  array['Admin Efua', 'Buyer Kofi', 'Cashier Abena', 'Cashier Yaa', 'Cashier Esi', 'Buyer Yaw'],
+  'every seed user has a name');
 
 -- password hashes
 select ok((select encrypted_password = extensions.crypt('Dev-Admin-Pass-01', encrypted_password) from auth.users where email = 'admin@fifostockpos.test'), 'admin hash verifies');
