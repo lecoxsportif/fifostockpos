@@ -135,7 +135,7 @@ export function ItemEditor({
     const v = validateForm(values, stored);
     if (!v.ok) return;
     const parsed = v.parsed;
-    if (!passesItemSchema(id, parsed, stored?.active ?? true)) {
+    if (!passesItemSchema(id, parsed, stored?.active ?? true, stored)) {
       setFormError("Check the form and try again");
       return;
     }

@@ -162,17 +162,30 @@ export function validateForm(
   };
 }
 
-/** The final gate: the shared schema on the assembled item. */
+/**
+ * The final gate: the shared schema on the assembled item. On edit, a name or unit that is
+ * unchanged from `stored` is a legacy value the form deliberately does not re-check, so it is
+ * cut to the schema limit for this gate only; a new or changed value is checked as it is.
+ */
 export function passesItemSchema(
   id: string,
   p: Parsed,
   active: boolean,
+  stored?: StoredItem,
 ): boolean {
+  const name =
+    stored !== undefined && p.name === stored.name
+      ? p.name.slice(0, NAME_MAX)
+      : p.name;
+  const unit =
+    stored !== undefined && p.unit === stored.unit
+      ? p.unit.slice(0, UNIT_MAX)
+      : p.unit;
   return ItemSchema.safeParse({
     id,
-    name: p.name,
+    name,
     barcode: p.barcode === "" ? undefined : p.barcode,
-    unit: p.unit,
+    unit,
     reorderThreshold: p.reorderThreshold,
     targetStock: p.targetStock,
     active,
