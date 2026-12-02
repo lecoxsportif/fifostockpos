@@ -11,6 +11,8 @@ export type {
   SaleDetailLine,
   SaleDetailRefund,
   SaleListRow,
+  SaleRejection,
+  SaleRejectionRow,
   SellableItem,
   Shift,
 } from "./data-layer";

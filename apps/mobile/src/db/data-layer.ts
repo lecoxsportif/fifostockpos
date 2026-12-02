@@ -187,6 +187,16 @@ export interface SaleDetail {
   lines: SaleDetailLine[];
 }
 
+/**
+ * Why the server does not have a whole sale (#153): its own row failed for good
+ * (`not_accepted`), or only some of its lines did (`part_accepted`).
+ */
+export type SaleRejection = "not_accepted" | "part_accepted";
+export interface SaleRejectionRow {
+  saleId: string;
+  rejection: SaleRejection;
+}
+
 /** Time order, as `shifts.current()` and `MY_SUBMISSIONS_SQL` use it. */
 const timeOrder = (column: string) =>
   `replace(substr(${column}, 1, 19), 'T', ' ')`;
@@ -211,6 +221,35 @@ const SALE_DETAIL_SQL = `SELECT s.id AS id, s.shift_id AS shift_id, s.device_tim
   LEFT JOIN refunds r ON r.sale_line_id = l.id
   WHERE s.id = ? AND s.cashier_id = ?
   ORDER BY l.rowid, ${timeOrder("r.device_time")}, r.id`;
+
+// Derived live from `failed_uploads` (#23): a permanent `rejected` or `skipped` row of the
+// sale, or of one of its lines (their payload carries `sale_id`). Transient failures never
+// reach that table. `json_valid` guards the extract against a payload that is not JSON.
+const REJECTED_SALES_SQL = (where: string) => `SELECT s.id AS sale_id,
+    CASE WHEN EXISTS (
+      SELECT 1 FROM failed_uploads f
+      WHERE f.table_name = 'sales' AND f.record_id = s.id
+        AND f.reason IN ('rejected', 'skipped'))
+    THEN 'not_accepted' ELSE 'part_accepted' END AS rejection
+  FROM sales s
+  WHERE ${where} AND s.cashier_id = ? AND (
+    EXISTS (
+      SELECT 1 FROM failed_uploads f
+      WHERE f.table_name = 'sales' AND f.record_id = s.id
+        AND f.reason IN ('rejected', 'skipped'))
+    OR EXISTS (
+      SELECT 1 FROM failed_uploads f
+      WHERE f.table_name = 'sale_lines' AND f.reason IN ('rejected', 'skipped')
+        AND CASE WHEN json_valid(f.payload)
+              THEN json_extract(f.payload, '$.sale_id') END = s.id))
+  ORDER BY s.id`;
+
+const mapRejections = (rows: Row[]): SaleRejectionRow[] =>
+  rows.map((r) => ({
+    saleId: String(r.sale_id),
+    rejection:
+      r.rejection === "not_accepted" ? "not_accepted" : "part_accepted",
+  }));
 
 /** Exact integer from a number or from the text the sync delivers; throws on anything else. */
 const big = (v: unknown): bigint => {
@@ -935,6 +974,36 @@ export function createDataLayer(options: DataLayerOptions) {
         onError,
       );
     },
+    /** Live: the sales of one shift that the server did not (fully) accept. Others are absent. */
+    watchRejectedForShift(
+      shiftId: string,
+      cb: (rows: SaleRejectionRow[]) => void,
+      onError?: (e: Error) => void,
+    ): () => void {
+      return watchMapped(
+        db,
+        REJECTED_SALES_SQL("s.shift_id = ?"),
+        [shiftId, session.userId],
+        mapRejections,
+        cb,
+        onError,
+      );
+    },
+    /** Live: how the server treated one sale; null when nothing was rejected. */
+    watchRejection(
+      saleId: string,
+      cb: (rejection: SaleRejection | null) => void,
+      onError?: (e: Error) => void,
+    ): () => void {
+      return watchMapped(
+        db,
+        REJECTED_SALES_SQL("s.id = ?"),
+        [saleId, session.userId],
+        (rows) => mapRejections(rows)[0]?.rejection ?? null,
+        cb,
+        onError,
+      );
+    },
     /** Live detail of one sale of the signed-in user, with refunded quantities; null if none. */
     watchDetail(
       saleId: string,
@@ -1513,6 +1582,9 @@ export function createDataLayer(options: DataLayerOptions) {
     failedUploads,
     photoUploads,
     onUploadFailed: connector.onUploadFailed,
+
+    /** The clock that stamps `device_time`; the till compares it with the shift start. */
+    now,
 
     /** A new UUID (SQLite `uuid()` unless `newId` was injected). */
     async newId(): Promise<string> {

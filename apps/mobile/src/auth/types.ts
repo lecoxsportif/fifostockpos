@@ -78,6 +78,7 @@ export type DataLayerPort = Pick<
   | "watchOldestQueuedAt"
   | "failedUploads"
   | "newId"
+  | "now"
   | "status"
   | "watchStatus"
   | "syncNow"
@@ -95,7 +96,12 @@ export type DataLayerPort = Pick<
   >;
   sales: Pick<
     DataLayer["sales"],
-    "record" | "get" | "watchForShift" | "watchDetail"
+    | "record"
+    | "get"
+    | "watchForShift"
+    | "watchDetail"
+    | "watchRejectedForShift"
+    | "watchRejection"
   >;
   refunds: Pick<DataLayer["refunds"], "record" | "recordMany">;
 };
