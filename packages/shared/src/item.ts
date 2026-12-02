@@ -16,7 +16,7 @@ export const ItemSchema = z
       .trim()
       .min(1)
       .nullish()
-      .transform((v) => v ?? undefined), // DB: barcode
+      .overwrite((v) => v ?? undefined), // DB: barcode
     /** e.g. "400g tin" */
     unit: z.string().trim().min(1).max(UNIT_MAX),
     reorderThreshold: QuantitySchema, // DB: reorder_threshold
@@ -25,7 +25,7 @@ export const ItemSchema = z
     // Set once the item was merged into another one (retired). The table column
     // is nullable and rows read from it carry null, so null is accepted too and
     // parses to undefined, like barcode.
-    mergedInto: UuidSchema.nullish().transform((v) => v ?? undefined), // DB: merged_into
+    mergedInto: UuidSchema.nullish().overwrite((v) => v ?? undefined), // DB: merged_into
   })
   .superRefine((item, ctx) => {
     if (item.targetStock < item.reorderThreshold) {
