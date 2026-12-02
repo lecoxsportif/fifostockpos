@@ -22,6 +22,8 @@ export type OpenShiftState =
 export interface ShiftNotice {
   /** The phone was offline when the shift was closed. */
   offline: boolean;
+  /** The shift that was closed, for the count of sales the server did not accept. */
+  shiftId: string;
 }
 
 interface ShiftContextValue {

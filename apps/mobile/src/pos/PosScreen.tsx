@@ -10,6 +10,7 @@ import type { SellableItem } from "../db/data-layer";
 import { MAX_LINE_QUANTITY, useCart } from "./cart";
 import { ItemTile, isUnavailable } from "./ItemTile";
 import { OpenShiftScreen } from "./OpenShiftScreen";
+import { RejectedCountNotice } from "./rejected";
 import { useOpenShift } from "./shift";
 
 const FORMATS = ["ean-13", "ean-8", "upc-a", "upc-e", "code-128"] as const;
@@ -49,10 +50,10 @@ export function PosScreen() {
       </View>
     );
   if (shift.status === "none") return <OpenShiftScreen header={header} />;
-  return <PosGrid header={header} />;
+  return <PosGrid header={header} shiftId={shift.shift.id} />;
 }
 
-function PosGrid({ header }: { header: ReactNode }) {
+function PosGrid({ header, shiftId }: { header: ReactNode; shiftId: string }) {
   const layer = useDataLayer();
   const cart = useCart();
   const [search, setSearch] = useState("");
@@ -135,6 +136,7 @@ function PosGrid({ header }: { header: ReactNode }) {
           onPress={() => router.navigate("/pos/close-shift")}
         />
       </View>
+      <RejectedCountNotice shiftId={shiftId} />
       <TextInput
         accessibilityLabel="Search items"
         placeholder="Search by name"

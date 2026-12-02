@@ -6,6 +6,7 @@ import { MSG } from "../auth/messages";
 import { Alert, Button, Heading, styles } from "../auth/ui";
 import { DifferentUserError, ValidationError } from "../db/errors";
 import { formatGhs, parseGhs } from "../money/ghs";
+import { RejectedCountNotice } from "./rejected";
 import { useOpenShift, useShiftNotice } from "./shift";
 
 const ALREADY_CLOSED = "shift is already closed";
@@ -52,14 +53,14 @@ export function CloseShiftScreen() {
       try {
         await layer.shifts.close({ shiftId, countedCash: counted });
         closed = true;
-        setNotice({ offline });
+        setNotice({ offline, shiftId });
       } catch (e) {
         if (
           e instanceof ValidationError &&
           e.issues.some((i) => i.message === ALREADY_CLOSED)
         ) {
           closed = true;
-          setNotice({ offline });
+          setNotice({ offline, shiftId });
         } else throw e;
       }
     } catch (e) {
@@ -86,6 +87,7 @@ export function CloseShiftScreen() {
       >
         <View accessibilityViewIsModal style={local.content}>
           <Heading>Close shift</Heading>
+          <RejectedCountNotice shiftId={shiftId} />
           <Text style={styles.sub}>
             {`You counted ${formatGhs(counted)}. After you close the shift you cannot change it.`}
           </Text>
@@ -111,6 +113,7 @@ export function CloseShiftScreen() {
       contentContainerStyle={local.content}
     >
       <Heading>Close shift</Heading>
+      <RejectedCountNotice shiftId={shiftId} />
       <Text style={styles.sub}>
         Count the cash in the drawer and enter the amount.
       </Text>

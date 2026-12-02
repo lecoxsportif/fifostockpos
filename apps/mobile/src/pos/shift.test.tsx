@@ -849,7 +849,16 @@ describe("E. blind count", () => {
       });
     await mount({
       tweak: (port) => {
-        trap(port, "sales");
+        // The count notice (#153) reads only watchRejectedForShift; no sale total is read.
+        for (const m of [
+          "record",
+          "get",
+          "list",
+          "listForShift",
+          "watchForShift",
+          "watchDetail",
+        ])
+          trap(port.sales, m);
         trap(port, "refunds");
         trap(port.shifts, "get");
         trap(port.items, "priceState");

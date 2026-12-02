@@ -15,6 +15,7 @@ import type { SaleDetail, SaleDetailLine } from "../db/data-layer";
 import { DifferentUserError, ValidationError } from "../db/errors";
 import { formatDate } from "../intake/submissions/format";
 import { MAX_PESEWAS, formatGhs } from "../money/ghs";
+import { NO_REFUND_TEXT, RejectionText, useSaleRejection } from "./rejected";
 import { paymentLabel } from "./SalesListScreen";
 import { useOpenShift } from "./shift";
 
@@ -68,6 +69,7 @@ export function SaleDetailScreen({ saleId }: { saleId: string }) {
   const [requested, setRequested] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const rejection = useSaleRejection(saleId);
   const guard = useRef(false);
   const alive = useRef(true);
   const held = useRef<Held | null>(null);
@@ -152,7 +154,8 @@ export function SaleDetailScreen({ saleId }: { saleId: string }) {
   const totalText =
     sum > BigInt(MAX_PESEWAS) ? "Total unavailable" : formatGhs(Number(sum));
   const open = sale.lines.filter((l) => l.refundableQuantity > 0);
-  const showForm = sameShift && !noLines && open.length > 0;
+  const showForm =
+    sameShift && !noLines && open.length > 0 && rejection === null;
   const selected = open.find((l) => l.id === lineId) ?? null;
   const qty = selected ? Math.min(quantity, selected.refundableQuantity) : 1;
   const voidLines = open.length;
@@ -288,6 +291,12 @@ export function SaleDetailScreen({ saleId }: { saleId: string }) {
       <Text style={styles.sub}>{`Total: ${totalText}`}</Text>
       {back}
       {!sameShift ? <Alert>{OTHER_SHIFT}</Alert> : null}
+      {rejection ? (
+        <>
+          <RejectionText rejection={rejection} />
+          <Text style={styles.sub}>{NO_REFUND_TEXT}</Text>
+        </>
+      ) : null}
       {requested ? (
         <Text
           accessibilityRole="alert"

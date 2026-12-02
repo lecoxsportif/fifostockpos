@@ -5,6 +5,7 @@ import { MSG } from "../auth/messages";
 import { Alert, Button, Heading, styles } from "../auth/ui";
 import { DifferentUserError, ValidationError } from "../db/errors";
 import { parseGhs } from "../money/ghs";
+import { RejectedCountNotice } from "./rejected";
 import { useShiftNotice } from "./shift";
 
 const ALREADY_OPEN = "a shift is already open";
@@ -62,6 +63,7 @@ export function OpenShiftScreen({ header }: { header: ReactNode }) {
               Recorded, will be sent when online
             </Text>
           ) : null}
+          <RejectedCountNotice shiftId={notice.shiftId} />
         </View>
       ) : null}
       <Heading>Open a shift</Heading>

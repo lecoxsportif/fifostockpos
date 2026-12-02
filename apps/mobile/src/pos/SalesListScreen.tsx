@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useDataLayer } from "../auth/provider";
 import { Alert, Button, Heading, MIN_TOUCH, styles } from "../auth/ui";
-import type { SaleListRow } from "../db/data-layer";
+import type { SaleListRow, SaleRejection } from "../db/data-layer";
 import { formatDate } from "../intake/submissions/format";
 import { formatGhs } from "../money/ghs";
+import { RejectionText, useRejectedSales } from "./rejected";
 import { useOpenShift } from "./shift";
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -25,6 +26,7 @@ export function SalesListScreen() {
   const shiftId = shift.status === "open" ? shift.shift.id : null;
   const [rows, setRows] = useState<SaleListRow[] | null>(null);
   const [broken, setBroken] = useState(false);
+  const rejected = useRejectedSales(shiftId);
 
   useEffect(() => {
     if (!layer || !shiftId) return;
@@ -72,13 +74,25 @@ export function SalesListScreen() {
       ) : rows.length === 0 ? (
         <Text style={styles.sub}>No sales in this shift yet</Text>
       ) : (
-        rows.map((row) => <SaleRow key={row.id} row={row} />)
+        rows.map((row) => (
+          <SaleRow
+            key={row.id}
+            row={row}
+            rejection={rejected?.get(row.id) ?? null}
+          />
+        ))
       )}
     </ScrollView>
   );
 }
 
-function SaleRow({ row }: { row: SaleListRow }) {
+function SaleRow({
+  row,
+  rejection,
+}: {
+  row: SaleListRow;
+  rejection: SaleRejection | null;
+}) {
   const time = formatDate(row.deviceTime);
   const total =
     row.totalPesewas === null
@@ -97,6 +111,7 @@ function SaleRow({ row }: { row: SaleListRow }) {
       <Text style={styles.sub}>{total}</Text>
       <Text style={styles.label}>{method}</Text>
       <Text style={styles.label}>{lines}</Text>
+      {rejection ? <RejectionText rejection={rejection} /> : null}
     </Pressable>
   );
 }

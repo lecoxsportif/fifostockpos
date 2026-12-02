@@ -22,6 +22,7 @@ import {
   type CartLine,
   type SaleAttempt,
 } from "./cart";
+import { CLOCK_BEHIND_TEXT } from "./rejected";
 import { RECEIPT_SHOP_NAME, buildReceipt, type ReceiptLine } from "./receipt";
 import { useOpenShift } from "./shift";
 
@@ -115,6 +116,12 @@ export function CartScreen() {
       const current = await layer.shifts.current();
       if (!current) {
         setFailure("Open a shift first");
+        return;
+      }
+      // The server rejects a sale stamped before the shift opened (#107); equal is allowed.
+      const clock = Date.parse(layer.now?.() ?? new Date().toISOString());
+      if (clock < Date.parse(current.openedAt)) {
+        setFailure(CLOCK_BEHIND_TEXT);
         return;
       }
       const held = cart.saleAttempt;
