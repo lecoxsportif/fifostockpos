@@ -1,9 +1,11 @@
 // Edge Function admin-users (issue #44).
-// User management for the Admin: list, create, reset_password, set_role, set_active.
+// User management for the Admin: list, create, reset_password, set_role, set_active,
+// set_display_name (#168).
 // One POST endpoint, body { "action": ..., ... }. The caller is an active Admin, found from
 // the bearer token (verified against /auth/v1/user), never from the body. Roles and the
-// active flag change only through the three database functions (admin_assign_new_user,
-// admin_set_user_role, admin_set_user_active); this function never updates profiles itself.
+// active flag and the display name change only through the database functions
+// (admin_assign_new_user, admin_set_user_role, admin_set_user_active,
+// admin_set_user_display_name); this function never updates profiles itself.
 //
 // The service role key lives only in this function's environment. It is never put into a
 // response body or header. No imports and no dependencies: plain fetch to /auth/v1/admin/users
@@ -18,6 +20,9 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 // Same value as `minimum_password_length` in supabase/config.toml.
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_USERS = 200;
+// Same rule as the check constraint profiles_display_name_valid (migration 20261203000000).
+const MAX_NAME_LENGTH = 80;
+const NAME_CONTROL = /[\u0001-\u001f\u007f-\u009f\u2028\u2029]/;
 const ROLES = ["admin", "buyer", "cashier"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -95,12 +100,19 @@ async function rpc(name: string, args: Record<string, unknown>) {
   const body = (await readJson(res)) as {
     code?: string;
     before?: unknown;
-    after?: { id: string; role: string | null; active: boolean };
+    after?: {
+      id: string;
+      role: string | null;
+      active: boolean;
+      display_name: string | null;
+    };
   } | null;
   if (res.ok && body?.after) return body.after;
   switch (body?.code) {
     case "42501":
       throw fail(403, "forbidden", "You are not allowed to do this");
+    case "23514":
+      throw fail(400, "invalid_name", invalidNameMessage);
     case "P0002":
       throw fail(404, "not_found", "This user no longer exists");
     case SQLSTATE_SELF:
@@ -120,6 +132,26 @@ function parseRole(value: unknown): string {
   if (typeof value !== "string" || !ROLES.includes(value))
     throw fail(400, "invalid_role", "Role must be admin, buyer or cashier");
   return value;
+}
+
+const invalidNameMessage = `Name must have 1 to ${MAX_NAME_LENGTH} characters and no line breaks`;
+
+/**
+ * A name typed by an Admin: trimmed; at most 80 characters, no control characters.
+ * A missing, null or blank value is "no name" (null) unless `blankIsError` (create).
+ */
+function parseName(value: unknown, blankIsError = false): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string")
+    throw fail(400, "invalid_name", invalidNameMessage);
+  const name = value.trim();
+  if (name === "") {
+    if (blankIsError) throw fail(400, "invalid_name", invalidNameMessage);
+    return null;
+  }
+  if (Array.from(name).length > MAX_NAME_LENGTH || NAME_CONTROL.test(name))
+    throw fail(400, "invalid_name", invalidNameMessage);
+  return name;
 }
 
 function parsePassword(value: unknown): string {
@@ -152,7 +184,7 @@ async function list(actor: string) {
       headers: serviceHeaders,
     }),
     fetch(
-      `${SUPABASE_URL}/rest/v1/profiles?select=id,role,active,created_at&limit=${MAX_USERS}`,
+      `${SUPABASE_URL}/rest/v1/profiles?select=id,role,active,created_at,display_name&limit=${MAX_USERS}`,
       { headers: serviceHeaders },
     ),
   ]);
@@ -160,7 +192,13 @@ async function list(actor: string) {
     users?: { id: string; email?: string }[];
   } | null;
   const profiles = (await readJson(profilesRes)) as
-    | { id: string; role: string | null; active: boolean; created_at: string }[]
+    | {
+        id: string;
+        role: string | null;
+        active: boolean;
+        created_at: string;
+        display_name: string | null;
+      }[]
     | null;
   if (!usersRes.ok || !profilesRes.ok || !users?.users || !profiles)
     throw fail(500, "server_error", "Could not load the users");
@@ -170,6 +208,7 @@ async function list(actor: string) {
     return {
       id: u.id,
       email: (u.email ?? "").toLowerCase(),
+      display_name: p?.display_name ?? null,
       role: p?.role ?? null,
       active: p?.active ?? false,
       created_at: p?.created_at ?? null,
@@ -190,6 +229,10 @@ async function create(actor: string, body: Record<string, unknown>) {
     throw fail(400, "invalid_email", "Enter a valid email address");
   const password = parsePassword(body.password);
   const role = parseRole(body.role);
+  // Checked before the user is made, so a bad name creates nothing.
+  const displayName = body.display_name === undefined
+    ? null
+    : parseName(body.display_name, true);
 
   const res = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
     method: "POST",
@@ -214,7 +257,19 @@ async function create(actor: string, body: Record<string, unknown>) {
       p_target: id,
       p_role: role,
     });
-    return { id, email, role: after.role, active: true };
+    if (displayName !== null)
+      await rpc("admin_set_user_display_name", {
+        p_actor: actor,
+        p_target: id,
+        p_name: displayName,
+      });
+    return {
+      id,
+      email,
+      role: after.role,
+      active: true,
+      display_name: displayName,
+    };
   } catch (error) {
     // The auth user is not left behind without its role.
     try {
@@ -264,6 +319,19 @@ async function setActive(actor: string, body: Record<string, unknown>) {
   return { id, role: after.role, active: after.active };
 }
 
+async function setDisplayName(actor: string, body: Record<string, unknown>) {
+  if (!("display_name" in body))
+    throw fail(400, "invalid_name", invalidNameMessage);
+  const name = parseName(body.display_name);
+  const id = parseId(body.id);
+  const after = await rpc("admin_set_user_display_name", {
+    p_actor: actor,
+    p_target: id,
+    p_name: name,
+  });
+  return { id, display_name: after.display_name };
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   try {
     if (req.method !== "POST")
@@ -289,6 +357,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return json(200, await setRole(actor, b));
       case "set_active":
         return json(200, await setActive(actor, b));
+      case "set_display_name":
+        return json(200, await setDisplayName(actor, b));
       default:
         throw fail(400, "unknown_action", "Unknown action");
     }

@@ -1,5 +1,5 @@
 begin;
-select plan(45);
+select plan(46);
 
 -- Fixtures. a1 active Admin, a3 inactive Admin, b1 Buyer, c1 Cashier, d1 no role, e1 no role.
 insert into auth.users (id, email)
@@ -27,6 +27,8 @@ select throws_ok($$update public.profiles set display_name = E'Ama\nMensah' wher
   '23514', null, 'line break rejected');
 select throws_ok($$update public.profiles set display_name = E'Ama\tMensah' where id = '00000000-0000-0000-0000-0000000000d1'$$,
   '23514', null, 'tab rejected');
+select throws_ok($$update public.profiles set display_name = 'Ama' || chr(8232) || 'Mensah' where id = '00000000-0000-0000-0000-0000000000d1'$$,
+  '23514', null, 'Unicode line separator rejected');
 select lives_ok($$update public.profiles set display_name = repeat('a', 80) where id = '00000000-0000-0000-0000-0000000000d1'$$,
   '80 characters accepted');
 select lives_ok($$update public.profiles set display_name = 'Kwame Mensah-Ødegård' where id = '00000000-0000-0000-0000-0000000000d1'$$,

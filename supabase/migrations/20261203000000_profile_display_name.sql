@@ -9,12 +9,12 @@
 alter table public.profiles add column display_name text;
 
 -- Not blank after trimming, at most 80 characters, no control characters (line breaks
--- included). Not unique: two staff may share a first name.
+-- included, and the Unicode line and paragraph separators). Not unique: two staff may share a first name.
 alter table public.profiles add constraint profiles_display_name_valid check (
   display_name is null or (
     btrim(display_name) <> ''
     and char_length(display_name) <= 80
-    and display_name !~ '[[:cntrl:]]'
+    and display_name !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029]'
   )
 );
 

@@ -207,7 +207,8 @@ describe("admin-users Edge Function", () => {
   after(async () => {
     try {
       psql(
-        "drop trigger if exists e2e_fail_profile on public.profiles; drop function if exists public.e2e_fail_profile();",
+        "drop trigger if exists e2e_fail_profile on public.profiles; drop function if exists public.e2e_fail_profile();" +
+          "drop trigger if exists e2e_fail_name on public.profiles; drop function if exists public.e2e_fail_name();",
       );
     } catch {
       // Docker may be unreachable; the trigger exists only during one test.
@@ -246,6 +247,7 @@ describe("admin-users Edge Function", () => {
           },
           { action: "set_role", id: target.id, role: "cashier" },
           { action: "set_active", id: target.id, active: false },
+          { action: "set_display_name", id: target.id, display_name: "Nope" },
         ];
         for (const body of calls) {
           const res = await fn(who.token, body);
@@ -312,10 +314,14 @@ describe("admin-users Edge Function", () => {
         assert.deepEqual(Object.keys(u).sort(), [
           "active",
           "created_at",
+          "display_name",
           "email",
           "id",
           "role",
         ]);
+      // Made by the Admin API: no name, so null.
+      for (const made of [A, buyer, noRole])
+        assert.equal(users.find((u) => u.id === made.id).display_name, null);
       // Made by the Admin API (like the Dashboard or the seed), not by the function.
       for (const made of [A, B, buyer, cashier, noRole, inactiveAdmin]) {
         const row = users.find((u) => u.id === made.id);
@@ -379,10 +385,12 @@ describe("admin-users Edge Function", () => {
         assert.equal(res.status, 201, res.text);
         assert.deepEqual(Object.keys(res.json).sort(), [
           "active",
+          "display_name",
           "email",
           "id",
           "role",
         ]);
+        assert.equal(res.json.display_name, null);
         assert.equal(res.json.email, email);
         assert.equal(res.json.role, role);
         assert.equal(res.json.active, true);
@@ -399,6 +407,86 @@ describe("admin-users Edge Function", () => {
         assert.deepEqual(
           profile.json.map((p) => [p.role, p.active]),
           [[role, true]],
+        );
+      }
+    });
+
+    test("display_name: trimmed and stored; absent or null stores null; blank or 81 characters is 400 invalid_name and creates nothing", async () => {
+      const named = fresh("named");
+      const ok = await fn(A.token, {
+        action: "create",
+        email: named,
+        password: PASSWORD,
+        role: "buyer",
+        display_name: "  Kofi Mensah ",
+      });
+      assert.equal(ok.status, 201, ok.text);
+      assert.equal(ok.json.display_name, "Kofi Mensah");
+      assert.equal((await profileOf(ok.json.id)).display_name, "Kofi Mensah");
+      const listed = await fn(A.token, { action: "list" });
+      assert.equal(
+        listed.json.users.find((u) => u.id === ok.json.id).display_name,
+        "Kofi Mensah",
+      );
+
+      const unnamed = await fn(A.token, {
+        action: "create",
+        email: fresh("unnamed"),
+        password: PASSWORD,
+        role: "buyer",
+        display_name: null,
+      });
+      assert.equal(unnamed.status, 201, unnamed.text);
+      assert.equal((await profileOf(unnamed.json.id)).display_name, null);
+
+      const profilesBefore = (await rest("profiles?select=id")).length;
+      for (const display_name of ["", "   ", "a".repeat(81), "a\nb", 5]) {
+        const email = fresh("badname");
+        const res = await fn(A.token, {
+          action: "create",
+          email,
+          password: PASSWORD,
+          role: "buyer",
+          display_name,
+        });
+        assert.equal(res.status, 400, `${display_name}: ${res.text}`);
+        assert.equal(res.json.code, "invalid_name");
+        assert.equal(await authUserByEmail(email), undefined);
+      }
+      assert.equal((await rest("profiles?select=id")).length, profilesBefore);
+      // 80 characters is allowed.
+      const long = await fn(A.token, {
+        action: "create",
+        email: fresh("long"),
+        password: PASSWORD,
+        role: "buyer",
+        display_name: "a".repeat(80),
+      });
+      assert.equal(long.status, 201, long.text);
+    });
+
+    test("a name that fails after the user was made deletes the auth user again", async () => {
+      const email = fresh("namefail");
+      psql(`
+        create function public.e2e_fail_name() returns trigger language plpgsql as
+          $$ begin raise exception 'e2e forced failure'; end $$;
+        create trigger e2e_fail_name before update on public.profiles
+          for each row when (old.display_name is null and new.display_name = 'Doomed')
+          execute function public.e2e_fail_name();
+      `);
+      try {
+        const res = await fn(A.token, {
+          action: "create",
+          email,
+          password: PASSWORD,
+          role: "cashier",
+          display_name: "Doomed",
+        });
+        assert.equal(res.status, 500, res.text);
+        assert.equal(await authUserByEmail(email), undefined);
+      } finally {
+        psql(
+          "drop trigger if exists e2e_fail_name on public.profiles; drop function if exists public.e2e_fail_name();",
         );
       }
     });
@@ -539,6 +627,89 @@ describe("admin-users Edge Function", () => {
       });
       assert.equal(same.status, 200, same.text);
       assert.deepEqual(await profileOf(victim.id), before);
+    });
+  });
+
+  describe("set_display_name", () => {
+    test("sets, trims, changes and clears the name; own name included", async () => {
+      const victim = await makeUser("name", "buyer");
+      const set = await fn(A.token, {
+        action: "set_display_name",
+        id: victim.id,
+        display_name: "  Ama O'Neil ",
+      });
+      assert.equal(set.status, 200, set.text);
+      assert.deepEqual(set.json, { id: victim.id, display_name: "Ama O'Neil" });
+      assert.equal((await profileOf(victim.id)).display_name, "Ama O'Neil");
+      for (const cleared of [null, "", "   "]) {
+        await fn(A.token, {
+          action: "set_display_name",
+          id: victim.id,
+          display_name: "Yaw",
+        });
+        assert.equal((await profileOf(victim.id)).display_name, "Yaw");
+        const res = await fn(A.token, {
+          action: "set_display_name",
+          id: victim.id,
+          display_name: cleared,
+        });
+        assert.equal(res.status, 200, res.text);
+        assert.deepEqual(res.json, { id: victim.id, display_name: null });
+        assert.equal((await profileOf(victim.id)).display_name, null);
+      }
+      const self = await fn(A.token, {
+        action: "set_display_name",
+        id: A.id,
+        display_name: "Efua",
+      });
+      assert.equal(self.status, 200, self.text);
+      assert.equal((await profileOf(A.id)).display_name, "Efua");
+    });
+
+    test("invalid names are 400 invalid_name and nothing changes", async () => {
+      const victim = await makeUser("badname", "buyer");
+      await fn(A.token, {
+        action: "set_display_name",
+        id: victim.id,
+        display_name: "Keep",
+      });
+      for (const display_name of ["a".repeat(81), "a\nb", 5, undefined]) {
+        const res = await fn(A.token, {
+          action: "set_display_name",
+          id: victim.id,
+          display_name,
+        });
+        assert.equal(res.status, 400, `${display_name}: ${res.text}`);
+        assert.equal(res.json.code, "invalid_name");
+      }
+      assert.equal((await profileOf(victim.id)).display_name, "Keep");
+    });
+
+    test("a missing or unknown id is 404 not_found, like the other actions", async () => {
+      for (const id of [undefined, "not-a-uuid", randomUUID()]) {
+        const res = await fn(A.token, {
+          action: "set_display_name",
+          id,
+          display_name: "Ama",
+        });
+        assert.equal(res.status, 404, `${id}: ${res.text}`);
+        assert.equal(res.json.code, "not_found");
+      }
+    });
+
+    test("non-Admin callers get 403 forbidden and nothing changes; a body actor is ignored", async () => {
+      const victim = await makeUser("nameforbid", "buyer");
+      for (const who of [buyer, cashier, noRole, inactiveAdmin]) {
+        const res = await fn(who.token, {
+          action: "set_display_name",
+          id: victim.id,
+          display_name: "Hacked",
+          actor: A.id,
+        });
+        assert.equal(res.status, 403, res.text);
+        assert.equal(res.json.code, "forbidden");
+      }
+      assert.equal((await profileOf(victim.id)).display_name, null);
     });
   });
 
