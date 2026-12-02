@@ -235,14 +235,6 @@ function assertNoErrors(a, b) {
 const q = (text) => sql(text);
 const idList = (...ids) => ids.map((i) => `'${i}'`).join(", ");
 
-/** The item's allocations as 'b1=6,b1=4,b2=2' style text, batch index first, bigger first. */
-function allocationsText(fx) {
-  return q(`select coalesce(string_agg(
-    case ${fx.batches.map((b, i) => `when a.batch_id = '${b}' then 'b${i + 1}'`).join(" ")} end
-    || '=' || a.quantity, ',' order by a.batch_id <> '${fx.batches[0]}', a.quantity desc), '')
-  from public.sale_line_allocations a join public.sale_lines l on l.id = a.sale_line_id
-  where l.item_id = '${fx.id}'`);
-}
 const allocationSum = (itemId) =>
   q(`select coalesce(sum(a.quantity), 0) from public.sale_line_allocations a
   join public.sale_lines l on l.id = a.sale_line_id where l.item_id = '${itemId}'`);
@@ -294,7 +286,6 @@ async function repeat(name, body) {
   }
 }
 
-
 const UUID_LINE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/gm;
 /** The adjustment id a session returned (a whole output line; the jwt claims line is JSON). */
@@ -311,7 +302,9 @@ function adjustNow(batch, change, category) {
 }
 
 const adjustmentRows = (batch) =>
-  q(`select count(*) from public.stock_adjustments where batch_id = '${batch}'`);
+  q(
+    `select count(*) from public.stock_adjustments where batch_id = '${batch}'`,
+  );
 
 /** Exactly one of the two sessions succeeded and the other failed with the SQLSTATE. */
 function assertOneFailed(a, b, sqlstate) {
@@ -478,9 +471,17 @@ update public.profiles set role = 'admin' where id = '${ADMIN}';`);
         const fx = { ...cashierAndShift(), ...item(OLD) };
         const [b] = fx.batches;
         const s = sell(fx, fx.id, 4);
-        await against(order, adjust(b, -4, "damaged"), { sql: s.sql, wrap: asOwner }, seen);
+        await against(
+          order,
+          adjust(b, -4, "damaged"),
+          { sql: s.sql, wrap: asOwner },
+          seen,
+        );
         assert.equal(batchState(b), "2|active");
-        assert.equal(batchCount(`item_id = '${fx.id}' and status = 'active'`), "1");
+        assert.equal(
+          batchCount(`item_id = '${fx.id}' and status = 'active'`),
+          "1",
+        );
         assert.equal(allocationSum(fx.id), "4");
         assert.equal(shortfalls(s.line), "");
         assert.equal(adjustmentRows(b), "1");
@@ -492,79 +493,118 @@ update public.profiles set role = 'admin' where id = '${ADMIN}';`);
   for (const order of ["adjust", "other"]) {
     const label = order === "adjust" ? "adjustment holds" : "approval holds";
     test(`scenario 7 (${label}): -10 emptying the batch against approve_submission of 7`, async () => {
-      await repeat(`adjustment against an approval, ${label}`, async (_i, seen) => {
-        const fx = item(OLD);
-        const [b] = fx.batches;
-        const sub = randomUUID();
-        q(`insert into public.purchase_submissions (id, mode, item_id, quantity, unit_cost, buyer_id, captured_at)
+      await repeat(
+        `adjustment against an approval, ${label}`,
+        async (_i, seen) => {
+          const fx = item(OLD);
+          const [b] = fx.batches;
+          const sub = randomUUID();
+          q(`insert into public.purchase_submissions (id, mode, item_id, quantity, unit_cost, buyer_id, captured_at)
   values ('${sub}', 'melchior', '${fx.id}', 7, 450, '${ADMIN}', now())`);
-        await against(order, adjust(b, -10, "damaged"), { sql: approve(sub), wrap: asAdmin }, seen);
-        assert.equal(batchState(b), "0|depleted");
-        assert.equal(batchCount(`item_id = '${fx.id}' and status = 'active'`), "1");
-        assert.equal(
-          q(`select quantity_remaining || '|' || cost_price || '|' || selling_price
+          await against(
+            order,
+            adjust(b, -10, "damaged"),
+            { sql: approve(sub), wrap: asAdmin },
+            seen,
+          );
+          assert.equal(batchState(b), "0|depleted");
+          assert.equal(
+            batchCount(`item_id = '${fx.id}' and status = 'active'`),
+            "1",
+          );
+          assert.equal(
+            q(`select quantity_remaining || '|' || cost_price || '|' || selling_price
   from public.inventory_batches where item_id = '${fx.id}' and status = 'active'`),
-          "7|450|550",
-        );
-        assert.equal(adjustmentRows(b), "1");
-        assertInvariants(fx);
-      });
+            "7|450|550",
+          );
+          assert.equal(adjustmentRows(b), "1");
+          assertInvariants(fx);
+        },
+      );
     });
   }
 
   for (const order of ["adjust", "other"]) {
     const label = order === "adjust" ? "adjustment holds" : "sale holds";
     test(`scenario 8 (${label}): +4 revives a depleted older batch against a sale of 3`, async () => {
-      await repeat(`revive older batch against a sale, ${label}`, async (_i, seen) => {
-        const fx = {
-          ...cashierAndShift(),
-          ...item(
-            { ...OLD, remaining: 0, status: "depleted" },
-            { ...NEXT, status: "active" },
-          ),
-        };
-        const [b1, b2] = fx.batches;
-        const s = sell(fx, fx.id, 3);
-        await against(order, adjust(b1, 4, "found"), { sql: s.sql, wrap: asOwner }, seen);
-        assert.equal(batchCount(`item_id = '${fx.id}' and status = 'active'`), "1");
-        assert.equal(
-          q(`select id from public.inventory_batches where item_id = '${fx.id}' and status = 'active'`),
-          b1,
-          "the active batch is not the oldest batch with stock",
-        );
-        const [r1, r2] =
-          order === "adjust" ? ["1|active", "10|queued"] : ["4|active", "7|queued"];
-        assert.equal(batchState(b1), r1);
-        assert.equal(batchState(b2), r2);
-        assert.equal(allocationSum(fx.id), "3");
-        assert.equal(shortfalls(s.line), "");
-        assert.equal(adjustmentRows(b1), "1");
-        assertInvariants(fx);
-      });
+      await repeat(
+        `revive older batch against a sale, ${label}`,
+        async (_i, seen) => {
+          const fx = {
+            ...cashierAndShift(),
+            ...item(
+              { ...OLD, remaining: 0, status: "depleted" },
+              { ...NEXT, status: "active" },
+            ),
+          };
+          const [b1, b2] = fx.batches;
+          const s = sell(fx, fx.id, 3);
+          await against(
+            order,
+            adjust(b1, 4, "found"),
+            { sql: s.sql, wrap: asOwner },
+            seen,
+          );
+          assert.equal(
+            batchCount(`item_id = '${fx.id}' and status = 'active'`),
+            "1",
+          );
+          assert.equal(
+            q(
+              `select id from public.inventory_batches where item_id = '${fx.id}' and status = 'active'`,
+            ),
+            b1,
+            "the active batch is not the oldest batch with stock",
+          );
+          const [r1, r2] =
+            order === "adjust"
+              ? ["1|active", "10|queued"]
+              : ["4|active", "7|queued"];
+          assert.equal(batchState(b1), r1);
+          assert.equal(batchState(b2), r2);
+          assert.equal(allocationSum(fx.id), "3");
+          assert.equal(shortfalls(s.line), "");
+          assert.equal(adjustmentRows(b1), "1");
+          assertInvariants(fx);
+        },
+      );
     });
   }
 
   for (const order of ["adjust", "other"]) {
     const label = order === "adjust" ? "adjustment holds" : "refund holds";
     test(`scenario 9 (${label}): -4 against a refund of 3 of the same item`, async () => {
-      await repeat(`adjustment against a refund, ${label}`, async (_i, seen) => {
-        const fx = { ...cashierAndShift(), ...item(OLD) };
-        const [b] = fx.batches;
-        const l1 = sell(fx, fx.id, 6);
-        sql(l1.sql);
-        const refund = randomUUID();
-        const refundSql = `insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time)
+      await repeat(
+        `adjustment against a refund, ${label}`,
+        async (_i, seen) => {
+          const fx = { ...cashierAndShift(), ...item(OLD) };
+          const [b] = fx.batches;
+          const l1 = sell(fx, fx.id, 6);
+          sql(l1.sql);
+          const refund = randomUUID();
+          const refundSql = `insert into public.refunds (id, sale_line_id, quantity, reason, refund_method, cashier_id, device_time)
   values ('${refund}', '${l1.line}', 3, 'x', 'cash', '${fx.cashier}', now());`;
-        await against(order, adjust(b, -4, "damaged"), { sql: refundSql, wrap: asOwner }, seen);
-        assert.equal(batchState(b), "3|active");
-        assert.equal(batchCount(`item_id = '${fx.id}' and status = 'active'`), "1");
-        assert.equal(
-          q(`select coalesce(sum(quantity), 0) from public.refund_allocations where refund_id = '${refund}'`),
-          "3",
-        );
-        assert.equal(adjustmentRows(b), "1");
-        assertInvariants(fx);
-      });
+          await against(
+            order,
+            adjust(b, -4, "damaged"),
+            { sql: refundSql, wrap: asOwner },
+            seen,
+          );
+          assert.equal(batchState(b), "3|active");
+          assert.equal(
+            batchCount(`item_id = '${fx.id}' and status = 'active'`),
+            "1",
+          );
+          assert.equal(
+            q(
+              `select coalesce(sum(quantity), 0) from public.refund_allocations where refund_id = '${refund}'`,
+            ),
+            "3",
+          );
+          assert.equal(adjustmentRows(b), "1");
+          assertInvariants(fx);
+        },
+      );
     });
   }
 });
