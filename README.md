@@ -35,6 +35,7 @@ pnpm test:auth      # sign-up, sign-in and seed tests (scripts/auth-e2e.mjs)
 pnpm test:offline   # two tills selling offline, uploaded in either order (scripts/offline-concurrency-e2e.mjs)
 pnpm test:approve   # two sessions approving the same or different submissions at once (scripts/approve-concurrency-e2e.mjs)
 pnpm test:sale      # two sessions selling, approving and updating batches of one item at once (scripts/sale-concurrency-e2e.mjs)
+pnpm test:adjust    # two sessions adjusting stock against each other, sales, refunds and approvals (scripts/adjust-concurrency-e2e.mjs)
 supabase stop       # stop the stack
 ```
 
@@ -364,6 +365,22 @@ Leftover data: the audit log is append-only, so each run leaves its rows, one Ad
 Needs Docker, `supabase start` and `supabase db reset` done. It uses fresh ids, so it can run twice in a row. Without Docker or with the database container stopped it exits non-zero within 10 seconds with one message saying to start Docker, run `supabase start` and `supabase db reset`. It refuses any container whose name does not start with `supabase_db_` (set `DB_CONTAINER` for another local name). A failing iteration names the scenario, the iteration number and the output of both sessions. It takes about 8 to 10 minutes. It does not run in CI (#184) and is not part of `pnpm test` or `pnpm test:db`.
 
 Leftover data: sales, lines, allocations, shortfalls, flags and the audit log are append-only, so each run leaves its rows, its cashier users (`sale-e2e-*@example.com`, one per iteration), their shifts and its items (name `E2E sale ...`). This is not harmless: the extra items, sales, flags and users make the pgTAP tests that count seed rows (`seed`, `profit_reports`, `security_matrix`) fail, so run `pnpm test:db` only after `supabase db reset`, and run `pnpm test:sale` again as often as you like without one.
+
+## Adjust stock concurrency test (#173)
+
+`pnpm test:adjust` (`scripts/adjust-concurrency-e2e.mjs`, `node:test`, Node built-ins only) proves with two real database sessions (two `docker exec psql` processes) that concurrent `adjust_stock` calls never push a batch below 0 or above `quantity_purchased`, never apply one retried adjustment twice, never lose an update, never deadlock with sales, refunds or approvals, and never leave an item with zero or two `active` batches while stock exists. The adjusting sessions run as an Admin the script creates (so the Admin check really runs); sales, refunds and direct inserts run as the database owner, so the shift rules do not apply. Session A keeps its transaction open for 2 seconds and session B starts 0.7 seconds in, so B must wait for A's locks (each iteration checks that B took at least 1 second). Nothing asserts which session won. Each scenario runs 20 times, every iteration with a fresh item, batches and ids, from a batch of 10 (cost 400, price 500) unless stated:
+
+- `-6` and `-6`: exactly one succeeds, the other fails `23514`; remaining 4, one adjustment row.
+- `-3` and `-3`: both succeed, remaining 4, the waiting session's row is not older than the holding session's.
+- `+3` and `+3` on a batch at 6: exactly one succeeds, the other fails `23514`; remaining 9.
+- The same `adjustment_id` and arguments sent twice: both return that id, one row, remaining 7.
+- One `adjustment_id` with `-3` and `-2`: exactly one succeeds, the other fails `23505`.
+- Against a sale of 4 (`-4`), against `approve_submission` of 7 (`-10`, emptying the batch), against a refund of 3 of a sale line of 6 (`-4`), and a `+4` that revives a depleted older batch against a sale of 3 across two batches (FIFO): each in both orders, no error and no `40P01`, exactly one `active` batch. For the last one: adjustment first leaves the older batch at 1 (the sale takes from it) and the newer at 10; sale first leaves the newer at 7 and the older at 4 (and `active`).
+- After every iteration `item_price_state` equals `item_prices` and each batch is within 0 and its `quantity_purchased`.
+
+Needs Docker, `supabase start` and `supabase db reset` done. It uses fresh ids, so it can run twice in a row without a reset. Without Docker or with the database container stopped it exits non-zero within 10 seconds with one message saying to start Docker, run `supabase start` and `supabase db reset`. It refuses any container whose name does not start with `supabase_db_` (set `DB_CONTAINER` for another local name). A failing iteration names the scenario, the iteration number and the output of both sessions, and its sessions are closed. It takes about 12 to 15 minutes. It does not run in CI (#184) and is not part of `pnpm test` or `pnpm test:db`.
+
+Leftover data: adjustments, sales, refunds, flags and the audit log are append-only, so each run leaves its rows, one Admin user (`adjust-e2e-admin-*@example.com`), its cashier users (`adjust-e2e-*@example.com`) with their shifts, its items (name `E2E adjust ...`) and batches until `supabase db reset`. This is not harmless: the extra rows make the pgTAP tests that count seed rows (`seed`, `profit_reports`, `security_matrix`) fail, so run `pnpm test:db` only after `supabase db reset`, and run `pnpm test:adjust` again as often as you like without one.
 
 ## Seed data (local development only)
 
