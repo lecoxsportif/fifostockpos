@@ -3,6 +3,7 @@ import type { ZodType } from "zod";
 import {
   InventoryBatchSchema,
   ItemSchema,
+  NAME_MAX,
   PaymentMethodSchema,
   PesewasSchema,
   PositiveQuantitySchema,
@@ -12,6 +13,7 @@ import {
   RoleSchema,
   SaleLineSchema,
   SaleSchema,
+  UNIT_MAX,
   ShiftSchema,
   makolaUnitCost,
   type Shift,
@@ -132,6 +134,75 @@ describe("Item", () => {
     expect(failedFields(ItemSchema, { ...valid, active: "yes" })).toEqual([
       "active",
     ]);
+  });
+
+  it("trims barcode, rejects a whitespace-only one", () => {
+    const r = ItemSchema.safeParse({ ...valid, barcode: " 6001 " });
+    expect(r.success && r.data.barcode).toBe("6001");
+    expect(failedFields(ItemSchema, { ...valid, barcode: "   " })).toEqual([
+      "barcode",
+    ]);
+  });
+
+  it("treats null, undefined and an omitted barcode or mergedInto alike", () => {
+    const { barcode: _b, ...omitted } = valid;
+    void _b;
+    for (const field of ["barcode", "mergedInto"] as const) {
+      const results = [
+        ItemSchema.parse({ ...omitted, [field]: null }),
+        ItemSchema.parse({ ...omitted, [field]: undefined }),
+        ItemSchema.parse(omitted),
+      ];
+      for (const r of results) {
+        expect(r[field]).toBeUndefined();
+        expect(r).toEqual(results[2]);
+      }
+    }
+    expect(ItemSchema.parse({ ...valid, mergedInto: id(2) }).mergedInto).toBe(
+      id(2),
+    );
+    expect(failedFields(ItemSchema, { ...valid, mergedInto: "x" })).toEqual([
+      "mergedInto",
+    ]);
+  });
+
+  it("limits name to NAME_MAX and unit to UNIT_MAX after trimming", () => {
+    expect(NAME_MAX).toBe(100);
+    expect(UNIT_MAX).toBe(30);
+    expect(
+      ItemSchema.safeParse({ ...valid, name: "a".repeat(100) }).success,
+    ).toBe(true);
+    expect(
+      failedFields(ItemSchema, { ...valid, name: "a".repeat(101) }),
+    ).toEqual(["name"]);
+    expect(
+      ItemSchema.safeParse({ ...valid, unit: "b".repeat(30) }).success,
+    ).toBe(true);
+    expect(
+      failedFields(ItemSchema, { ...valid, unit: "b".repeat(31) }),
+    ).toEqual(["unit"]);
+    const padded = ItemSchema.parse({
+      ...valid,
+      name: ` ${"a".repeat(100)} `,
+      unit: `  ${"b".repeat(30)}  `,
+    });
+    expect(padded.name).toBe("a".repeat(100));
+    expect(padded.unit).toBe("b".repeat(30));
+  });
+
+  it("gives the target stock issue a path, code and message", () => {
+    const r = ItemSchema.safeParse({
+      ...valid,
+      reorderThreshold: 20,
+      targetStock: 19,
+    });
+    expect(r.success).toBe(false);
+    const issue = r.error?.issues.find((i) => i.code === "custom");
+    expect(issue?.path).toEqual(["targetStock"]);
+    expect(issue?.params).toEqual({ code: "target_below_threshold" });
+    expect(issue?.message).toBe(
+      "Target stock must not be below the reorder threshold",
+    );
   });
 
   it("rejects target stock below reorder threshold, allows equal", () => {
