@@ -99,7 +99,7 @@ function createLazyPushDevice(): PushDevice {
     }
     return real;
   };
-  return {
+  const device: PushDevice = {
     prepare: () => get().prepare(),
     getPermission: () => get().getPermission(),
     requestPermission: () => get().requestPermission(),
@@ -117,6 +117,15 @@ function createLazyPushDevice(): PushDevice {
         .takeLaunchTap()
         .catch(() => null),
   };
+  // The local notifications of #163 exist only when the native module loaded: without it the
+  // stale-upload scheduler never starts (no watch, no prompt, nothing scheduled).
+  if (get().scheduleLocal) {
+    device.prepareStaleChannel = () =>
+      get().prepareStaleChannel?.() ?? Promise.resolve();
+    device.scheduleLocal = (n) => get().scheduleLocal?.(n) ?? Promise.resolve();
+    device.cancelLocal = (id) => get().cancelLocal?.(id) ?? Promise.resolve();
+  }
+  return device;
 }
 
 let pushDevice: PushDevice | null = null;

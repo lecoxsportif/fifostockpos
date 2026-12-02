@@ -1,4 +1,9 @@
-import { LOW_STOCK_CHANNEL_ID } from "./constants";
+import {
+  LOW_STOCK_CHANNEL_ID,
+  STALE_CHANNEL_ID,
+  STALE_CHANNEL_NAME,
+  SYNC_ROUTE,
+} from "./constants";
 import type { PermissionState, PushDevice } from "./device";
 
 /**
@@ -29,14 +34,18 @@ let handlerSet = false;
 export function createExpoPushDevice(): PushDevice {
   if (!handlerSet) {
     handlerSet = true;
-    // A push that arrives while the app is open still shows as a banner.
+    // A push that arrives while the app is open still shows as a banner. The stale-upload
+    // reminder does not: the sync header already warns while the app is open (#163).
     Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldShowList: true,
-        shouldPlaySound: false,
-        shouldSetBadge: false,
-      }),
+      handleNotification: async (notification) => {
+        const quiet = notification.request.content.data?.route === SYNC_ROUTE;
+        return {
+          shouldShowBanner: !quiet,
+          shouldShowList: !quiet,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+        };
+      },
     });
   }
   return {
@@ -45,6 +54,26 @@ export function createExpoPushDevice(): PushDevice {
         name: "Low stock",
         importance: Notifications.AndroidImportance.HIGH,
       });
+    },
+    async prepareStaleChannel() {
+      await Notifications.setNotificationChannelAsync(STALE_CHANNEL_ID, {
+        name: STALE_CHANNEL_NAME,
+        importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    },
+    async scheduleLocal(n) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: n.id,
+        content: { title: n.title, body: n.body, data: n.data },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: n.at,
+          channelId: STALE_CHANNEL_ID,
+        },
+      });
+    },
+    async cancelLocal(id) {
+      await Notifications.cancelScheduledNotificationAsync(id);
     },
     async getPermission() {
       return stateOf((await Notifications.getPermissionsAsync()).status);

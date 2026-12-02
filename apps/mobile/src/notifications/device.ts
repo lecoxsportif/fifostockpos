@@ -13,4 +13,21 @@ export interface PushDevice {
   onTap(handler: (data: Record<string, unknown>) => void): () => void;
   /** The notification whose tap launched the app, once (null if none). */
   takeLaunchTap(): Promise<Record<string, unknown> | null>;
+
+  // Local notifications (#163). Optional so that a device (or fake) that only knows the Admin
+  // push keeps working: without them nothing is scheduled.
+  /** Creates the Android channel of the stale-upload reminder. */
+  prepareStaleChannel?(): Promise<void>;
+  /** Schedules one local notification at `at`; the same id replaces the earlier one. */
+  scheduleLocal?(n: LocalNotification): Promise<void>;
+  /** Cancels a scheduled local notification (nothing if there is none). */
+  cancelLocal?(id: string): Promise<void>;
+}
+
+export interface LocalNotification {
+  id: string;
+  at: Date;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
 }

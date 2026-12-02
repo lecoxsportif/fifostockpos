@@ -2,11 +2,11 @@
 
 An Admin whose phone has the app installed gets a push notification when an active item falls below its reorder threshold, without opening the app. Tapping it opens the low-stock list (`/admin/stock/alerts`, #42). The push is a nudge; the list is the answer. Issue #61. Android only (iOS needs a paid Apple developer account and is not built).
 
-The code is finished and tested against fakes. **Nothing is delivered until the owner completes the setup below**, because it needs your Firebase, Expo and Supabase accounts. Until then the app works as before, no one is asked for the notification permission, and the database only records the messages it would have sent.
+The code is finished and tested against fakes. **Nothing is delivered until the owner completes the setup below**, because it needs your Firebase, Expo and Supabase accounts. Until then the app works as before, no Admin is asked for the notification permission, and the database only records the messages it would have sent.
 
 ## What happens
 
-1. After sign-in, an active Admin's phone asks for the notification permission once. If allowed, the phone's Expo push token is stored on the server (`device_tokens`, one row per token). A Cashier or Buyer is never asked and cannot store a token. If the Admin says no, nothing is stored and no error is shown.
+1. After sign-in, an active Admin's phone asks for the notification permission once. If allowed, the phone's Expo push token is stored on the server (`device_tokens`, one row per token). A Cashier or Buyer never registers a token and cannot store one (they may be asked for the permission for the stale-upload notification below, which is separate). If the Admin says no, nothing is stored and no error is shown.
 2. When a stock decrease (sale, adjustment, merge) takes an active item from at-or-above its reorder threshold to strictly below it, the database writes one message (`push_outbox`) when that transaction commits. Stock 5 with threshold 5 sends nothing; stock 4 sends one. It uses the same rule as `admin_low_stock`.
 3. The database queues one HTTP call (`pg_net`) to the Edge Function `low-stock-push`. The function sends the message through the Expo Push Service to every device of every active Admin, deletes tokens that Expo reports as invalid, and records the result in `push_outbox.result`.
 4. While the item stays below its threshold nothing more is sent. When stock returns to at-or-above (for example a new approved batch) the item is re-armed, and a later fall sends again. Several items crossing in one transaction give one message ("3 items are low on stock").
@@ -14,6 +14,10 @@ The code is finished and tested against fakes. **Nothing is delivered until the 
 6. On sign-out of an Admin the phone asks the server to delete its token row.
 
 A failing push (service down, key missing, Expo error) never affects the sale or stock change: the database catches every error in its triggers and the HTTP call is queued and sent after commit by `pg_net`.
+
+## Stale-upload notification (Cashier and Buyer, #163)
+
+A Cashier or Buyer whose phone holds something that has waited in the upload queue longer than the stale limit (`SYNC_STALE_AFTER_HOURS`, the rule of the in-app warning, #35) gets a notification, even with the app closed. It opens the sync details (`/sync-status`). This notification is local: the phone schedules it itself (one, id `sync-stale`, Android channel `Upload reminders`), so it needs none of the owner setup below (no Firebase, EAS credentials, push token or Supabase secrets) and no server. The permission is asked once, the first time something is queued for a Cashier or Buyer, never at sign-in and never for an Admin; if it is refused nothing is scheduled and the in-app warning still works. Sign-out cancels it. It is not shown while the app is open. The code is tested against a fake notifier; real delivery (app closed, restart, Doze, battery saver) is checked on a phone in #248. Repeat reminders and telling the owner are #249.
 
 ## Owner setup
 

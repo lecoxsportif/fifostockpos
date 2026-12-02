@@ -3,11 +3,13 @@ import { useEffect, useRef } from "react";
 import {
   reactNativeAppState,
   useAuthState,
+  useDataLayer,
   type AppStateSource,
 } from "../auth/provider";
 import type { PushDevice } from "./device";
 import type { PushRegistrar } from "./registrar";
-import { handleTap } from "./tap";
+import { startStaleScheduler } from "./stale";
+import { handleStaleTap, handleTap } from "./tap";
 
 /**
  * Mounted in the Admin group. Asks for the notification permission and registers the device, for
@@ -47,8 +49,10 @@ export function PushTapRouter({ device }: { device: PushDevice }) {
   latest.current = { state, push: (href) => router.push(href as never) };
 
   useEffect(() => {
-    const deliver = (data: Record<string, unknown>) =>
+    const deliver = (data: Record<string, unknown>) => {
       handleTap(data, latest.current.state, latest.current.push);
+      handleStaleTap(data, latest.current.state, latest.current.push);
+    };
     const unsubscribe = device.onTap(deliver);
     let alive = true;
     device
@@ -62,5 +66,27 @@ export function PushTapRouter({ device }: { device: PushDevice }) {
       unsubscribe();
     };
   }, [device]);
+  return null;
+}
+
+/**
+ * Mounted at the root (#163). While a Cashier or Buyer is signed in (they alone have a data
+ * layer) it keeps the local "waiting too long to upload" notification in step with the queue.
+ * Sign-out, or an access change, removes the layer: the notification is cancelled and the watches
+ * stop.
+ */
+export function StaleUploadNotifier({
+  device,
+  appState = reactNativeAppState,
+}: {
+  device: PushDevice;
+  appState?: AppStateSource;
+}) {
+  const layer = useDataLayer();
+  useEffect(() => {
+    if (!layer) return;
+    const scheduler = startStaleScheduler({ device, layer, appState });
+    return () => scheduler.stop();
+  }, [layer, device, appState]);
   return null;
 }

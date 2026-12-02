@@ -5,7 +5,10 @@ import { AuthProvider, homeHref, useAuthState } from "./provider";
 import type { Access, AuthState } from "./types";
 import type { AuthService } from "./service";
 import { SyncHeader } from "../sync/SyncHeader";
-import { PushTapRouter } from "../notifications/components";
+import {
+  PushTapRouter,
+  StaleUploadNotifier,
+} from "../notifications/components";
 import type { PushDevice } from "../notifications/device";
 import { clearPendingTap, peekPendingTarget } from "../notifications/tap";
 
@@ -46,6 +49,7 @@ function Gate({ pushDevice }: { pushDevice?: PushDevice }) {
     <>
       <Stack screenOptions={{ headerShown: false }} />
       {pushDevice ? <PushTapRouter device={pushDevice} /> : null}
+      {pushDevice ? <StaleUploadNotifier device={pushDevice} /> : null}
     </>
   );
 }

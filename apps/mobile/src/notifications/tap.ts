@@ -1,5 +1,5 @@
 import type { AuthState } from "../auth/types";
-import { ALERTS_ROUTE } from "./constants";
+import { ALERTS_ROUTE, SYNC_ROUTE } from "./constants";
 
 /**
  * A push carries `data.route`, but only the low-stock list is ever opened: anything else in the
@@ -46,4 +46,22 @@ export function clearPendingTap(): void {
 
 export function resetPendingTapForTests(): void {
   pending = false;
+}
+
+/**
+ * The user tapped the stale-upload notification (#163). Only `/sync-status` is honoured, and only
+ * for a signed-in Cashier or Buyer. Anyone else (Admin, no access, signed out, loading) gets
+ * nothing, and nothing is remembered for the next sign-in.
+ */
+export function handleStaleTap(
+  data: Record<string, unknown>,
+  state: AuthState,
+  push: (href: string) => void,
+): void {
+  if (data.route !== SYNC_ROUTE) return;
+  if (
+    state.status === "signedIn" &&
+    (state.access === "cashier" || state.access === "buyer")
+  )
+    push(SYNC_ROUTE);
 }

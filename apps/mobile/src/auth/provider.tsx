@@ -13,6 +13,8 @@ import type { Access, AuthState, DataLayerPort } from "./types";
 /** Where the "app came back to the foreground" event comes from (injected in tests). */
 export interface AppStateSource {
   subscribe(onActive: () => void): () => void;
+  /** Every change, true when the app is in the foreground (#163). Absent in older fakes. */
+  subscribeChanges?(onChange: (active: boolean) => void): () => void;
 }
 
 export const reactNativeAppState: AppStateSource = {
@@ -20,6 +22,12 @@ export const reactNativeAppState: AppStateSource = {
     const sub = AppState.addEventListener("change", (s) => {
       if (s === "active") onActive();
     });
+    return () => sub?.remove();
+  },
+  subscribeChanges(onChange) {
+    const sub = AppState.addEventListener("change", (s) =>
+      onChange(s === "active"),
+    );
     return () => sub?.remove();
   },
 };
