@@ -1,5 +1,5 @@
 begin;
-select plan(278);
+select plan(291);
 
 -- Fixtures (as the postgres superuser). Profiles are created by the trigger.
 insert into auth.users (id, email) values
@@ -451,6 +451,36 @@ select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_l
 select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_line_shortfalls'::regclass and tgname = 'sale_line_shortfalls_append_only'), 'A', 'sale_line_shortfalls_append_only is enabled always');
 select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_line_shortfalls'::regclass and tgname = 'sale_line_shortfalls_no_truncate'), 'A', 'sale_line_shortfalls_no_truncate is enabled always');
 select is((select count(*)::int from information_schema.role_table_grants where table_schema = 'public' and table_name = 'inventory_batches' and (grantee in ('anon', 'PUBLIC') or (grantee = 'authenticated' and privilege_type <> 'SELECT'))), 0, 'no write grant was added on inventory_batches (#16 grants authenticated select only)');
+
+-- =======================================================================================
+-- #175: promotion goes through inventory_batches_set_active
+-- =======================================================================================
+select pg_temp.fx(n) from generate_series(201, 209) n;
+insert into public.inventory_batches (id, item_id, cost_price, selling_price, quantity_purchased, quantity_remaining, status, approved_at) values (gen_random_uuid(), pg_temp.item_id(206), 100, 150, 10, 10, 'queued', null);
+delete from public.inventory_batches where id = pg_temp.batch_b(206);
+select pg_temp.sell(201, 201, 10);
+select is(pg_temp.st(201), '0:depleted,10:active', 'helper: 10 over 10:active,10:queued depletes the first and activates the second');
+select is(pg_temp.sf(201), '0', 'helper: no shortfall for 10 over 20');
+select pg_temp.sell(202, 202, 14);
+select is(pg_temp.st(202), '0:depleted,6:active', 'helper: 14 over 10:active,10:queued leaves 6:active');
+select pg_temp.sell(203, 203, 25);
+select is(pg_temp.st(203), '0:depleted,0:depleted', 'helper: 25 over 20 of stock depletes both and raises no error');
+select is(pg_temp.sf(203), '5', 'helper: 25 over 20 of stock records a shortfall of 5');
+select pg_temp.sell(204, 204, 4);
+select is(pg_temp.st(204), '6:active,10:queued', 'helper: 4 over 10:active,10:queued keeps the active batch active');
+select pg_temp.sell(205, 206, 10);
+select is(pg_temp.st(206), '0:depleted,10:queued', 'helper: an unapproved batch is left queued and not promoted');
+select pg_temp.sell(206, 209, 20);
+select is(pg_temp.st(209), '0:depleted,0:depleted', 'helper: an exact depletion over two batches leaves no active batch');
+select is(pg_temp.sf(206), '0', 'helper: an exact depletion raises no shortfall');
+select pg_temp.sell(207, 207, 10);
+select is(pg_temp.st(207), '0:depleted,10:active', 'interference: the sold item moved on');
+select is(pg_temp.st(208), '10:active,10:queued', 'interference: a line for item A does not change item B''s batches');
+select is((select count(*)::int from pg_proc where proname = 'sale_lines_allocate' and pronamespace = 'public'::regnamespace
+  and prosrc ~ 'for no key update(.|\n)*for update(.|\n)*inventory_batches_set_active'
+  and prosrc !~ 'status = ''active'''), 1,
+  'sale_lines_allocate locks inline and then calls the helper, with no inline promotion');
+select is((select tgenabled::text from pg_trigger where tgrelid = 'public.sale_lines'::regclass and tgname = 'sale_lines_allocate'), 'A', 'sale_lines_allocate trigger is still enabled always');
 
 select * from finish();
 rollback;
