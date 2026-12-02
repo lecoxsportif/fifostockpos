@@ -37,7 +37,7 @@ describe("push notifications: what may be imported or held where (#61)", () => {
   it("the app holds no push service key or server secret", () => {
     for (const s of sources) {
       expect(s.text).not.toMatch(
-        /EXPO_ACCESS_TOKEN|LOW_STOCK_PUSH_SECRET|SERVICE_ROLE|service_role|private_key|exp\.host/,
+        /EXPO_ACCESS_TOKEN|LOW_STOCK_PUSH_SECRET|SERVICE_ROL[E]|service_role|private_key|exp\.host/,
       );
     }
   });
