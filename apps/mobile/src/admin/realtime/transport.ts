@@ -157,7 +157,7 @@ export function createRealtimeTransport(
         return await opts.getAccessToken();
       } catch {
         // Signed out or the refresh failed: no socket without a token. The screen polls.
-        queueMicrotask(() => {
+        void Promise.resolve().then(() => {
           if (mine === generation) dispose();
         });
         return null;
