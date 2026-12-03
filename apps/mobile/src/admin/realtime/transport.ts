@@ -28,14 +28,19 @@ export interface ChannelLike {
   on(
     type: "postgres_changes",
     filter: { event: "*"; schema: "public"; table: string },
-    callback: () => void,
+    callback: (payload?: unknown) => void,
   ): ChannelLike;
   subscribe(callback: (status: string) => void): unknown;
 }
 
 /** The parts of the package's client that the transport uses. */
 export interface ClientLike {
-  channel(topic: string): ChannelLike;
+  channel(
+    topic: string,
+    params?: { config: { postgres_changes_options: { wait: boolean } } },
+  ): ChannelLike;
+  /** Reads the token from the `accessToken` option and applies it to the socket. */
+  setAuth(): Promise<unknown>;
   removeAllChannels(): Promise<unknown>;
   disconnect(): Promise<unknown>;
 }
@@ -186,23 +191,55 @@ export function createRealtimeTransport(
     );
     sockets++;
     client = c;
-    const signal = () => {
-      if (mine === generation) each((l) => l.onSignal());
+    // Only the presence of `errors` is looked at, never the data. Realtime answers a change the
+    // user may not read (RLS) with `errors` and no row, then errors the channel: that is the
+    // join refused, not a change, so it counts as down and the screen polls.
+    const signal = (payload?: unknown) => {
+      if (mine !== generation) return;
+      if (
+        typeof payload === "object" &&
+        payload !== null &&
+        "errors" in payload &&
+        (payload as { errors?: unknown }).errors
+      ) {
+        setConnected(false);
+        return;
+      }
+      each((l) => l.onSignal());
     };
-    let channel = c.channel(REALTIME_TOPIC);
+    // `wait`: SUBSCRIBED only once the server confirms the table subscription, so "connected"
+    // never precedes a change that would be missed.
+    let channel = c.channel(REALTIME_TOPIC, {
+      config: { postgres_changes_options: { wait: true } },
+    });
     for (const table of REALTIME_TABLES)
       channel = channel.on(
         "postgres_changes",
         { event: "*", schema: "public", table },
         signal,
       );
-    channel.subscribe((status) => {
-      if (mine !== generation) return;
-      if (status === "SUBSCRIBED") {
-        attempts = 0;
-        setConnected(true);
-      } else setConnected(false);
-    });
+    // The token must be on the client before the join: a join sent first would carry the anon
+    // key only, and Realtime would then refuse every event (401).
+    void c
+      .setAuth()
+      .then(() => {
+        if (mine !== generation) return;
+        channel.subscribe((status) => {
+          if (mine !== generation) return;
+          if (status === "SUBSCRIBED") {
+            attempts = 0;
+            setConnected(true);
+          } else {
+            // The channel or the socket went down. A fresh client (token first, then join)
+            // is built after the backoff delay instead of trusting the package's rejoin.
+            setConnected(false);
+            restart(mine);
+          }
+        });
+      })
+      .catch(() => {
+        if (mine === generation) dispose();
+      });
   };
 
   /** No heartbeat reply: down at once; a new client is built after the next backoff delay. */

@@ -58,6 +58,7 @@ function setup(token: () => Promise<string> = async () => "user-token") {
           };
           return channel;
         },
+        setAuth: async () => undefined,
         removeAllChannels: async () => [],
         disconnect: async () => {
           client.closed = true;
@@ -77,15 +78,18 @@ function setup(token: () => Promise<string> = async () => "user-token") {
   return { transport, clients };
 }
 
-const flush = async () => {
+/** Lets the pending `setAuth` of the transport resolve, so the channel is subscribed. */
+const ready = () => flush();
+
+async function flush() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
-};
+}
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe("reconnect delays", () => {
-  it("are 1, 2, 4, 8, 16 then 30 s, capped and never faster", () => {
+  it("are 1, 2, 4, 8, 16 then 30 s, capped and never faster", async () => {
     expect([1, 2, 3, 4, 5, 6, 7, 20, 1000].map(reconnectDelayMs)).toEqual([
       1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000,
     ]);
@@ -115,7 +119,7 @@ describe("client options", () => {
 });
 
 describe("the channel", () => {
-  it("is one unfiltered postgres_changes channel on the two tables", () => {
+  it("is one unfiltered postgres_changes channel on the two tables", async () => {
     const { transport, clients } = setup();
     transport.subscribe(() => {});
     expect(clients).toHaveLength(1);
@@ -141,29 +145,57 @@ describe("the channel", () => {
     expect(o.params).toEqual({ apikey: "anon-key" });
   });
 
-  it("a signal carries no data to the listener", () => {
+  it("a signal carries no data to the listener", async () => {
     const { transport, clients } = setup();
     const onSignal = jest.fn();
     transport.subscribe(onSignal);
+    await ready();
     clients[0]!.event({ new: { unit_cost: 1250, photo_path: "p/x.jpg" } });
     expect(onSignal).toHaveBeenCalledTimes(1);
     expect(onSignal.mock.calls[0]).toEqual([]);
   });
 
-  it("reports connected on SUBSCRIBED and not connected on an error, a timeout or a close", () => {
+  it("joins only after the user's token is applied, never with the anon key alone", async () => {
+    const { transport, clients } = setup();
+    transport.subscribe(() => {});
+    // Nothing is joined before the token is on the client.
+    expect(clients[0]!.status).toBeNull();
+    await ready();
+    expect(clients[0]!.status).not.toBeNull();
+  });
+
+  it("an event the user may not read (errors, no row) is not a signal and counts as down", async () => {
+    const { transport, clients } = setup();
+    const onSignal = jest.fn();
+    const seen: boolean[] = [];
+    transport.subscribe(onSignal, (c) => seen.push(c));
+    await ready();
+    clients[0]!.status?.("SUBSCRIBED");
+    clients[0]!.event({ errors: ["Error 401: Unauthorized"] });
+    expect(onSignal).not.toHaveBeenCalled();
+    expect(seen).toEqual([true, false]);
+  });
+
+  it("reports connected on SUBSCRIBED; an error, a timeout or a close is down and rebuilds after 1 s", async () => {
     const { transport, clients } = setup();
     const seen: boolean[] = [];
     transport.subscribe(
       () => {},
       (c) => seen.push(c),
     );
-    const c = clients[0]!;
-    c.status?.("SUBSCRIBED");
-    c.status?.("CHANNEL_ERROR");
-    c.status?.("SUBSCRIBED");
-    c.status?.("TIMED_OUT");
-    c.status?.("SUBSCRIBED");
-    c.status?.("CLOSED");
+    for (const [i, status] of [
+      "CHANNEL_ERROR",
+      "TIMED_OUT",
+      "CLOSED",
+    ].entries()) {
+      await ready();
+      clients[i]!.status?.("SUBSCRIBED");
+      clients[i]!.status?.(status);
+      await ready();
+      expect(clients[i]!.closed).toBe(true);
+      jest.advanceTimersByTime(1000);
+      expect(clients).toHaveLength(i + 2);
+    }
     expect(seen).toEqual([true, false, true, false, true, false]);
   });
 });
@@ -190,6 +222,7 @@ describe("sockets", () => {
     const onSignal = jest.fn();
     const seen: boolean[] = [];
     transport.subscribe(onSignal, (c) => seen.push(c));
+    await ready();
     clients[0]!.status?.("SUBSCRIBED");
     transport.closeAll();
     await flush();
@@ -208,6 +241,7 @@ describe("sockets", () => {
       () => {},
       (c) => seen.push(c),
     );
+    await ready();
     clients[0]!.status?.("SUBSCRIBED");
     expect(await clients[0]!.options.accessToken?.()).toBeNull();
     await flush();
@@ -215,9 +249,10 @@ describe("sockets", () => {
     expect(transport.openSockets()).toBe(0);
   });
 
-  it("a late listener hears that the socket is already connected", () => {
+  it("a late listener hears that the socket is already connected", async () => {
     const { transport, clients } = setup();
     transport.subscribe(() => {});
+    await ready();
     clients[0]!.status?.("SUBSCRIBED");
     const late: boolean[] = [];
     transport.subscribe(
@@ -227,7 +262,7 @@ describe("sockets", () => {
     expect(late).toEqual([true]);
   });
 
-  it("a failing factory throws to the caller and leaves no socket", () => {
+  it("a failing factory throws to the caller and leaves no socket", async () => {
     const transport = createRealtimeTransport({
       supabaseUrl: "http://x",
       supabaseAnonKey: "k",
@@ -249,6 +284,7 @@ describe("heartbeat", () => {
       () => {},
       (c) => seen.push(c),
     );
+    await ready();
     clients[0]!.status?.("SUBSCRIBED");
     clients[0]!.heartbeat("sent");
     jest.advanceTimersByTime(REALTIME_HEARTBEAT_REPLY_MS - 1);
@@ -270,6 +306,7 @@ describe("heartbeat", () => {
     jest.advanceTimersByTime(1);
     expect(clients).toHaveLength(3);
     // It connects: the wait starts again at 1 s.
+    await ready();
     clients[2]!.status?.("SUBSCRIBED");
     expect(seen.at(-1)).toBe(true);
     clients[2]!.heartbeat("sent");
@@ -281,9 +318,10 @@ describe("heartbeat", () => {
     expect(transport.openSockets()).toBe(0);
   });
 
-  it("a reply in time keeps the socket", () => {
+  it("a reply in time keeps the socket", async () => {
     const { transport, clients } = setup();
     transport.subscribe(() => {});
+    await ready();
     clients[0]!.status?.("SUBSCRIBED");
     clients[0]!.heartbeat("sent");
     jest.advanceTimersByTime(REALTIME_HEARTBEAT_REPLY_MS - 1);
@@ -296,6 +334,7 @@ describe("heartbeat", () => {
   it("leaving while a reconnect is waiting cancels it", async () => {
     const { transport, clients } = setup();
     const off = transport.subscribe(() => {});
+    await ready();
     clients[0]!.heartbeat("sent");
     jest.advanceTimersByTime(REALTIME_HEARTBEAT_REPLY_MS);
     off();
@@ -315,6 +354,7 @@ describe("logging", () => {
       throw new Error("jwt secret-token-value");
     });
     transport.subscribe(() => {});
+    await ready();
     clients[0]!.status?.("SUBSCRIBED");
     clients[0]!.event({ new: { unit_cost: 1250, gps: "5.6,-0.2" } });
     await clients[0]!.options.accessToken?.();
