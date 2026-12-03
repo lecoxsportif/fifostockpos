@@ -11,6 +11,7 @@
     "@fifostockpos/shared": "workspace:*",
     "@op-engineering/op-sqlite": "18.2.5",
     "@powersync/react-native": "2.4.1",
+    "@supabase/realtime-js": "2.119.1",
     "expo": "^58.0.25",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
