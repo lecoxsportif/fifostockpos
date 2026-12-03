@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { getAdminApi } from "../../runtime";
 import { AdminApiError } from "../api";
-import { APPROVALS_POLL_MS } from "../constants";
+import { APPROVALS_POLL_MS, PUSH_SAFETY_POLL_MS } from "../constants";
+import { usePushSignals, type PushSource } from "../realtime/push";
 import { loadQueue, type QueueRow } from "./queue";
 
 const isConnectionError = (e: unknown) =>
@@ -40,13 +41,17 @@ export interface ApprovalsQueue {
 /**
  * The queue and its polling. Polls `APPROVALS_POLL_MS` after the previous refresh finished,
  * only while the screen has focus, the app is in the foreground and the connection is online.
+ * With a `push` source, a signal refreshes at once (never two at a time: one more runs after the
+ * current one) and, while the source is connected, the poll slows to `PUSH_SAFETY_POLL_MS`.
  * `onVanished` gets the rows that a refresh removed without this screen actioning them.
  */
 export function useApprovalsQueue({
   online,
   reportError,
   onVanished,
+  push,
 }: {
+  push?: PushSource | null;
   online: boolean;
   reportError: (e: unknown) => void;
   onVanished: (rows: QueueRow[]) => void;
@@ -71,6 +76,9 @@ export function useApprovalsQueue({
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runRef = useRef<() => void>(() => {});
+  /** A signal arrived while a refresh was running: one more follows it. */
+  const dirty = useRef(false);
+  const pushConnected = useRef(false);
   const active = focused && foreground && online;
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -134,8 +142,16 @@ export function useApprovalsQueue({
     } finally {
       running.current = false;
       if (mounted.current && activeRef.current) {
-        timer.current = setTimeout(() => runRef.current(), APPROVALS_POLL_MS);
-      }
+        if (dirty.current) {
+          dirty.current = false;
+          void runRef.current();
+        } else {
+          timer.current = setTimeout(
+            () => runRef.current(),
+            pushConnected.current ? PUSH_SAFETY_POLL_MS : APPROVALS_POLL_MS,
+          );
+        }
+      } else dirty.current = false;
     }
   }, []);
   runRef.current = run;
@@ -149,6 +165,20 @@ export function useApprovalsQueue({
       timer.current = null;
     };
   }, [active]);
+
+  usePushSignals(push, active, pushConnected, {
+    onSignal: () => {
+      if (!activeRef.current) return;
+      if (running.current) dirty.current = true;
+      else void runRef.current();
+    },
+    // Events may have been missed while it was down, and the poll interval changes with it.
+    onConnectionChange: () => {
+      if (!activeRef.current) return;
+      if (running.current) dirty.current = true;
+      else void runRef.current();
+    },
+  });
 
   return {
     phase,

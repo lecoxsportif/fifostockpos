@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { Alert, Button, MIN_TOUCH, styles as ui } from "../../auth/ui";
 import { formatGhs, parseGhs } from "../../money/ghs";
-import { getAdminApi } from "../../runtime";
+import { getAdminApi, getPushSource } from "../../runtime";
 import { AdminScreen } from "../AdminScreen";
 import { useAdminConnection } from "../connection";
 import { REJECT_REASON_MAX } from "../constants";
@@ -87,6 +87,7 @@ export function ApprovalsScreen() {
   const queue = useApprovalsQueue({
     online: status === "online",
     reportError,
+    push: getPushSource(),
     onVanished: (rows) => {
       // A row the Admin had typed into that someone else actioned: say so.
       const touched = rows.filter((r) => hasDraft(draftsRef.current[r.id]));

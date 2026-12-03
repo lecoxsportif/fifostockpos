@@ -1,5 +1,7 @@
 import type { AuthSession } from "./db";
 import { createAdminApi, type AdminApi } from "./admin/api";
+import type { PushSource } from "./admin/realtime/push";
+import { createRealtimeTransport } from "./admin/realtime/transport";
 import { logBackendOnce } from "./db/backend-line";
 import { readConfig } from "./db/config";
 import { readVariant } from "./db/variant";
@@ -66,6 +68,54 @@ export function getAdminApi(): AdminApi {
 
 export function setAdminApiForTests(next: AdminApi | null): void {
   adminApi = next;
+}
+
+let pushSource: PushSource | null | undefined;
+
+/**
+ * The push source of the Admin lists (#165), or null when Realtime is off
+ * (`EXPO_PUBLIC_REALTIME=off`) or the backend is not configured: the screens then poll every 10 s.
+ * It opens a socket only for a signed-in, active Admin, and closes it when the session ends or
+ * stops being Admin.
+ */
+export function getPushSource(): PushSource | null {
+  if (pushSource !== undefined) return pushSource;
+  // Expo inlines this only when written out literally.
+  if (process.env.EXPO_PUBLIC_REALTIME === "off") return (pushSource = null);
+  let config: ReturnType<typeof readConfig>;
+  try {
+    config = readConfig();
+  } catch {
+    return (pushSource = null);
+  }
+  const auth = getAuthService();
+  const isAdmin = () => {
+    const state = auth.getState();
+    return state.status === "signedIn" && state.access === "admin";
+  };
+  const transport = createRealtimeTransport({
+    supabaseUrl: config.supabaseUrl,
+    supabaseAnonKey: config.supabaseAnonKey,
+    getAccessToken: () => auth.session.getAccessToken(),
+  });
+  auth.subscribe(() => {
+    if (!isAdmin()) transport.closeAll();
+  });
+  pushSource = {
+    subscribe(onSignal, onConnected) {
+      // A Buyer or Cashier never opens a socket; the screen stays on its poll.
+      if (!isAdmin()) throw new Error("Realtime is for Admin sessions only");
+      return transport.subscribe(onSignal, onConnected);
+    },
+  };
+  return pushSource;
+}
+
+/** `undefined` restores the default; `null` turns push off. */
+export function setPushSourceForTests(
+  next: PushSource | null | undefined,
+): void {
+  pushSource = next;
 }
 
 /** A phone (or build) without the native notification module: asks for nothing, shows nothing. */

@@ -12,6 +12,7 @@ import { AdminScreen } from "../AdminScreen";
 import { useAdminConnection } from "../connection";
 import { FlagCard, ResolveSection } from "./FlagCard";
 import { FLAG_TYPES, TYPE_LABEL, type FlagType } from "./model";
+import { getPushSource } from "../../runtime";
 import { useActive } from "./useActive";
 import { useFlagList, type FlagList } from "./useFlagList";
 import { useResolve } from "./useResolve";
@@ -69,6 +70,7 @@ export function FlagsScreen() {
     enabled: active && online && view === "open",
     poll: true,
     reportError,
+    push: getPushSource(),
   });
   const history = useFlagList({
     status: "resolved",

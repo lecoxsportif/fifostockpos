@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getAdminApi } from "../../runtime";
 import { AdminApiError } from "../api";
-import { FLAGS_PAGE_SIZE, FLAGS_POLL_MS } from "../constants";
+import {
+  FLAGS_PAGE_SIZE,
+  FLAGS_POLL_MS,
+  PUSH_SAFETY_POLL_MS,
+} from "../constants";
+import { usePushSignals, type PushSource } from "../realtime/push";
 import {
   dedupe,
   flagsPath,
@@ -36,6 +41,8 @@ export interface FlagList {
  * One view of the flags inbox (a status, an optional type). While `enabled` it loads at once
  * and, when `poll` is set, again `FLAGS_POLL_MS` after each load finished. A refresh asks for as
  * many whole pages as are on screen, so a row on page two that is resolved elsewhere goes too.
+ * With a `push` source (used only when `poll` is set) a signal refreshes at once, one at a time,
+ * and while the source is connected the poll slows to `PUSH_SAFETY_POLL_MS`.
  */
 export function useFlagList({
   status,
@@ -43,12 +50,14 @@ export function useFlagList({
   enabled,
   poll,
   reportError,
+  push,
 }: {
   status: FlagStatus;
   type: FlagType | null;
   enabled: boolean;
   poll: boolean;
   reportError: (e: unknown) => void;
+  push?: PushSource | null;
 }): FlagList {
   const [phase, setPhase] = useState<FlagList["phase"]>("loading");
   const [rows, setRows] = useState<FlagRow[]>([]);
@@ -69,6 +78,9 @@ export function useFlagList({
   const viewGen = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runRef = useRef<(force: boolean) => void>(() => {});
+  /** A signal arrived while a refresh was running: one more follows it. */
+  const dirty = useRef(false);
+  const pushConnected = useRef(false);
   const args = useRef({ status, type, poll, reportError });
   args.current = { status, type, poll, reportError };
   const enabledRef = useRef(enabled);
@@ -119,11 +131,16 @@ export function useFlagList({
     } finally {
       if (mounted.current && mine === refreshGen.current) {
         running.current = false;
-        if (enabledRef.current && args.current.poll)
+        if (dirty.current && enabledRef.current && args.current.poll) {
+          dirty.current = false;
+          runRef.current(false);
+        } else if (enabledRef.current && args.current.poll) {
+          dirty.current = false;
           timer.current = setTimeout(
             () => runRef.current(false),
-            FLAGS_POLL_MS,
+            pushConnected.current ? PUSH_SAFETY_POLL_MS : FLAGS_POLL_MS,
           );
+        } else dirty.current = false;
       }
     }
   }, []);
@@ -158,6 +175,17 @@ export function useFlagList({
     runRef.current(true);
     return clearTimer;
   }, [enabled, status, type]);
+
+  const refreshFromPush = () => {
+    if (!enabledRef.current || !args.current.poll) return;
+    if (running.current) dirty.current = true;
+    else runRef.current(false);
+  };
+  // Events may have been missed while it was down, and the poll interval changes with it.
+  usePushSignals(poll ? push : null, enabled, pushConnected, {
+    onSignal: refreshFromPush,
+    onConnectionChange: refreshFromPush,
+  });
 
   const loadMore = async () => {
     // A ref, not state: two presses in the same frame send one request.
