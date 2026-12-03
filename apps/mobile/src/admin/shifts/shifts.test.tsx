@@ -82,6 +82,10 @@ interface Server {
   holds: Array<{ match: RegExp; promise: Promise<void> }>;
   /** Reads of the `shifts` table (always refused). */
   shiftsReads: string[];
+  /** Answer body of `POST rpc/recalculate_shift`; a string is sent as is. */
+  recalc: unknown;
+  /** Bodies of every recalculate_shift request. */
+  recalcBodies: unknown[];
 }
 
 const response = (body: unknown): AdminResponse => ({
@@ -106,95 +110,106 @@ function serve(api: FakeAdminApi): Server {
     errors: {},
     holds: [],
     shiftsReads: [],
+    recalc: undefined,
+    recalcBodies: [],
   };
-  api.request.mockImplementation(async (method: string, path: string) => {
-    api.requests.push({ method, path, headers: {}, body: undefined });
-    const table = path.split("?")[0]!;
-    // No API role can read the shifts table: a wrong table fails the test.
-    if (table === "shifts" || /[(,]shifts\(/.test(path)) {
-      server.shiftsReads.push(path);
-      throw new AdminApiError("forbidden", undefined, { status: 403 });
-    }
-    for (const h of server.holds) if (h.match.test(path)) await h.promise;
-    const err = server.errors[table];
-    if (err) throw err;
-    const limit = Number(first(path, "limit"));
-    const offset = Number(first(path, "offset") ?? 0);
-    switch (table) {
-      case "profiles":
-        return response(server.cashiers.map((id) => ({ id })));
-      case "admin_shifts": {
-        let rows = server.shifts.slice();
-        const id = first(path, "id");
-        if (id) return response(rows.filter((r) => `eq.${r.id}` === id));
-        const cashier = first(path, "cashier_id");
-        if (cashier)
-          rows = rows.filter((r) => `eq.${r.cashier_id}` === cashier);
-        const or = first(path, "or");
-        if (or) {
-          const m =
-            /^\(opened_at\.gt\.(.+),and\(opened_at\.eq\.(.+),id\.gt\.(.+)\)\)$/.exec(
-              or,
-            )!;
-          rows = rows.filter(
-            (r) =>
-              ms(r.opened_at as string) > ms(m[1]!) ||
-              (ms(r.opened_at as string) === ms(m[2]!) && r.id > m[3]!),
+  api.request.mockImplementation(
+    async (method: string, path: string, opts?: { body?: unknown }) => {
+      api.requests.push({ method, path, headers: {}, body: opts?.body });
+      const table = path.split("?")[0]!;
+      // No API role can read the shifts table: a wrong table fails the test.
+      if (table === "shifts" || /[(,]shifts\(/.test(path)) {
+        server.shiftsReads.push(path);
+        throw new AdminApiError("forbidden", undefined, { status: 403 });
+      }
+      for (const h of server.holds) if (h.match.test(path)) await h.promise;
+      const err = server.errors[table];
+      if (err) throw err;
+      if (table === "rpc/recalculate_shift") {
+        server.recalcBodies.push(opts?.body);
+        const r = server.recalc;
+        return typeof r === "string"
+          ? { ...response(null), text: async () => r }
+          : response(r);
+      }
+      const limit = Number(first(path, "limit"));
+      const offset = Number(first(path, "offset") ?? 0);
+      switch (table) {
+        case "profiles":
+          return response(server.cashiers.map((id) => ({ id })));
+        case "admin_shifts": {
+          let rows = server.shifts.slice();
+          const id = first(path, "id");
+          if (id) return response(rows.filter((r) => `eq.${r.id}` === id));
+          const cashier = first(path, "cashier_id");
+          if (cashier)
+            rows = rows.filter((r) => `eq.${r.cashier_id}` === cashier);
+          const or = first(path, "or");
+          if (or) {
+            const m =
+              /^\(opened_at\.gt\.(.+),and\(opened_at\.eq\.(.+),id\.gt\.(.+)\)\)$/.exec(
+                or,
+              )!;
+            rows = rows.filter(
+              (r) =>
+                ms(r.opened_at as string) > ms(m[1]!) ||
+                (ms(r.opened_at as string) === ms(m[2]!) && r.id > m[3]!),
+            );
+          }
+          // `opened_at=gte.<time>` and `opened_at=lt.<time>` may come alone or together.
+          for (const v of params(path, "opened_at")) {
+            const t = ms(v.replace(/^[a-z]+\./, ""));
+            rows = rows.filter((r) =>
+              v.startsWith("gte.")
+                ? ms(r.opened_at as string) >= t
+                : ms(r.opened_at as string) < t,
+            );
+          }
+          const asc = first(path, "order")!.startsWith("opened_at.asc");
+          rows.sort((a, b) => {
+            const d = ms(a.opened_at as string) - ms(b.opened_at as string);
+            const byId = a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+            return (d !== 0 ? d : byId) * (asc ? 1 : -1);
+          });
+          return response(rows.slice(offset, offset + limit));
+        }
+        case "sales": {
+          const sid = first(path, "shift_id")!.replace("eq.", "");
+          return response(
+            server.sales
+              .filter((s) => s.shift_id === sid)
+              .sort(
+                (a, b) =>
+                  ms(a.device_time as string) - ms(b.device_time as string),
+              )
+              .slice(offset, offset + limit),
           );
         }
-        // `opened_at=gte.<time>` and `opened_at=lt.<time>` may come alone or together.
-        for (const v of params(path, "opened_at")) {
-          const t = ms(v.replace(/^[a-z]+\./, ""));
-          rows = rows.filter((r) =>
-            v.startsWith("gte.")
-              ? ms(r.opened_at as string) >= t
-              : ms(r.opened_at as string) < t,
+        case "refunds": {
+          const c = first(path, "cashier_id")!.replace("eq.", "");
+          const bounds = params(path, "device_time");
+          return response(
+            server.refunds
+              .filter((r) => r.cashier_id === c)
+              .filter((r) =>
+                bounds.every((b) => {
+                  const t = ms(b.replace(/^[a-z]+\./, ""));
+                  const v = ms(r.device_time as string);
+                  return b.startsWith("gte.") ? v >= t : v < t;
+                }),
+              )
+              .sort(
+                (a, b) =>
+                  ms(a.device_time as string) - ms(b.device_time as string),
+              )
+              .slice(offset, offset + limit),
           );
         }
-        const asc = first(path, "order")!.startsWith("opened_at.asc");
-        rows.sort((a, b) => {
-          const d = ms(a.opened_at as string) - ms(b.opened_at as string);
-          const byId = a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-          return (d !== 0 ? d : byId) * (asc ? 1 : -1);
-        });
-        return response(rows.slice(offset, offset + limit));
+        default:
+          throw new AdminApiError("server");
       }
-      case "sales": {
-        const sid = first(path, "shift_id")!.replace("eq.", "");
-        return response(
-          server.sales
-            .filter((s) => s.shift_id === sid)
-            .sort(
-              (a, b) =>
-                ms(a.device_time as string) - ms(b.device_time as string),
-            )
-            .slice(offset, offset + limit),
-        );
-      }
-      case "refunds": {
-        const c = first(path, "cashier_id")!.replace("eq.", "");
-        const bounds = params(path, "device_time");
-        return response(
-          server.refunds
-            .filter((r) => r.cashier_id === c)
-            .filter((r) =>
-              bounds.every((b) => {
-                const t = ms(b.replace(/^[a-z]+\./, ""));
-                const v = ms(r.device_time as string);
-                return b.startsWith("gte.") ? v >= t : v < t;
-              }),
-            )
-            .sort(
-              (a, b) =>
-                ms(a.device_time as string) - ms(b.device_time as string),
-            )
-            .slice(offset, offset + limit),
-        );
-      }
-      default:
-        throw new AdminApiError("server");
-    }
-  });
+    },
+  );
   return server;
 }
 
@@ -854,13 +869,280 @@ describe("shift detail", () => {
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
   });
 
-  it("the detail has no button that edits anything", async () => {
+  it("the detail has no button that edits anything but the derived totals", async () => {
     server.shifts = [shift(1)];
     server.sales = [sale(1, uid(1))];
     await mount(`/admin/shifts/${uid(1)}`);
     const names = screen
       .getAllByRole("button")
       .map((b) => b.props.accessibilityLabel as string);
-    expect(names).toEqual(["Back"]);
+    // Recalculate only rewrites derived totals; nothing edits a sale, a refund or counted cash.
+    expect(names).toEqual(["Back", "Recalculate"]);
+  });
+});
+
+describe("recalculate", () => {
+  const url = (n: number) => `/admin/shifts/${uid(n)}`;
+  const totals = (o: object = {}) => ({
+    expected_cash: 25700,
+    cash_variance: -700,
+    card_total: 13000,
+    mobile_money_total: 9000,
+    changed: true,
+    ...o,
+  });
+  const same = totals({
+    expected_cash: 25000,
+    cash_variance: 0,
+    card_total: 12000,
+    mobile_money_total: 8000,
+    changed: false,
+  });
+  const card = () => within(screen.getByTestId("shift-detail"));
+  const salesReads = () =>
+    api.requests.filter((r) => r.path.startsWith("sales?")).length;
+  const refundsReads = () =>
+    api.requests.filter((r) => r.path.startsWith("refunds?")).length;
+  const rpcRequests = () =>
+    api.requests.filter((r) => r.path.startsWith("rpc/"));
+  const counts = () => api.count.mock.calls.length;
+  const highlighted = () =>
+    JSON.stringify(screen.getByTestId("shift-detail").props.style).includes(
+      "backgroundColor",
+    );
+  const openFromList = async (n: number) => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`shift-${uid(n)}`));
+    });
+    await settle();
+  };
+
+  it("changed: shows the new totals, Totals updated, the note, and reloads the lists and the flags count", async () => {
+    server.shifts = [shift(1, { counted_cash: 25000 })];
+    server.sales = [sale(1, uid(1))];
+    server.recalc = [totals()];
+    await mount(url(1));
+    expect(card().queryByText("Updated after close")).toBeNull();
+    const before = [salesReads(), refundsReads(), counts()];
+    await press("Recalculate");
+    expect(rpcRequests()).toEqual([
+      {
+        method: "POST",
+        path: "rpc/recalculate_shift",
+        headers: {},
+        body: { shift_id: uid(1) },
+      },
+    ]);
+    expect(card().getByText("GHS 257.00")).toBeTruthy();
+    expect(card().getByText("GHS 7.00 short")).toBeTruthy();
+    expect(card().getByText("GHS 130.00")).toBeTruthy();
+    expect(card().getByText("GHS 90.00")).toBeTruthy();
+    // Counted cash and Closed are unchanged.
+    expect(card().getByText("GHS 250.00")).toBeTruthy();
+    expect(card().getByText("10 Nov 2026, 16:01")).toBeTruthy();
+    expect(card().getByText("Updated after close")).toBeTruthy();
+    expect(screen.getByText("Totals updated")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Recalculate" })).toBeTruthy();
+    expect(salesReads()).toBeGreaterThan(before[0]!);
+    expect(refundsReads()).toBeGreaterThan(before[1]!);
+    expect(counts()).toBeGreaterThan(before[2]!);
+    expect(screen.getByTestId(`sale-${uid(2001)}`)).toBeTruthy();
+    const last = api.requests.filter((r) => r.path.startsWith("sales?")).pop()!;
+    expect(last.path).toContain("limit=50&offset=0");
+  });
+
+  it("changed: a late sale appears after the reload", async () => {
+    server.shifts = [shift(1)];
+    await mount(url(1));
+    expect(screen.getByText("No sales")).toBeTruthy();
+    server.sales = [sale(1, uid(1))];
+    server.recalc = [totals()];
+    await press("Recalculate");
+    expect(screen.getByTestId(`sale-${uid(2001)}`)).toBeTruthy();
+  });
+
+  it("unchanged: says so, keeps every value, and reloads nothing", async () => {
+    server.shifts = [shift(1, { recalculated_at: at(11, 1) })];
+    server.sales = [sale(1, uid(1))];
+    server.recalc = [same];
+    await mount(url(1));
+    const before = [salesReads(), refundsReads(), counts()];
+    await press("Recalculate");
+    expect(screen.getByText("Totals are already up to date")).toBeTruthy();
+    expect(screen.queryByText("Totals updated")).toBeNull();
+    expect(card().getByText("No variance")).toBeTruthy();
+    expect(card().getByText("Updated after close")).toBeTruthy();
+    expect([salesReads(), refundsReads(), counts()]).toEqual(before);
+  });
+
+  it("unchanged: no Updated after close note appears when there was none", async () => {
+    server.shifts = [shift(1)];
+    server.recalc = [same];
+    await mount(url(1));
+    await press("Recalculate");
+    expect(card().queryByText("Updated after close")).toBeNull();
+  });
+
+  it.each([
+    ["from none to over", 0, 1500, "GHS 15.00 over"],
+    ["from none to short", 0, -300, "GHS 3.00 short"],
+    ["to zero", -1000, 0, "No variance"],
+  ])(
+    "changed variance %s: the text and the highlight follow",
+    async (_n, from, to, text) => {
+      server.shifts = [shift(1, { cash_variance: from })];
+      server.recalc = [totals({ cash_variance: to })];
+      await mount(url(1));
+      expect(highlighted()).toBe(from !== 0);
+      await press("Recalculate");
+      expect(card().getByText(text)).toBeTruthy();
+      expect(highlighted()).toBe(to !== 0);
+    },
+  );
+
+  it("failure: shows the alert, Retry sends again and success restores Recalculate", async () => {
+    server.shifts = [shift(1)];
+    server.errors["rpc/recalculate_shift"] = new AdminApiError("server");
+    await mount(url(1));
+    await press("Recalculate");
+    expect(screen.getByText("Could not recalculate this shift")).toBeTruthy();
+    expect(screen.queryByText("Totals updated")).toBeNull();
+    expect(card().getAllByText("GHS 250.00")).toHaveLength(2);
+    expect(card().queryByText("Updated after close")).toBeNull();
+    server.errors["rpc/recalculate_shift"] = undefined;
+    server.recalc = [totals()];
+    await press("Retry");
+    expect(rpcRequests().map((r) => r.body)).toEqual([
+      { shift_id: uid(1) },
+      { shift_id: uid(1) },
+    ]);
+    expect(screen.queryByText("Could not recalculate this shift")).toBeNull();
+    expect(screen.getByText("Totals updated")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Recalculate" })).toBeTruthy();
+  });
+
+  it.each<[string, unknown]>([
+    ["not JSON", "oops"],
+    ["not an array", { changed: true }],
+    ["no row", []],
+    ["two rows", [totals(), totals()]],
+    ["fractional money", [totals({ expected_cash: 100.5 })]],
+    ["money as text", [totals({ card_total: "13000" })]],
+    ["missing money", [{ ...totals(), mobile_money_total: undefined }]],
+    ["changed not boolean", [totals({ changed: "true" })]],
+  ])(
+    "a 2xx answer that is %s is a failure and changes nothing",
+    async (_n, body) => {
+      server.shifts = [shift(1)];
+      server.recalc = body;
+      await mount(url(1));
+      const before = [salesReads(), counts()];
+      await press("Recalculate");
+      expect(screen.getByText("Could not recalculate this shift")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+      expect(screen.queryByText("Totals updated")).toBeNull();
+      expect(screen.queryByText("Totals are already up to date")).toBeNull();
+      expect(card().getAllByText("GHS 250.00")).toHaveLength(2);
+      expect([salesReads(), counts()]).toEqual(before);
+    },
+  );
+
+  it.each<[string, AdminApiError, boolean]>([
+    ["offline", new AdminApiError("offline"), true],
+    ["timeout", new AdminApiError("timeout"), true],
+    ["server", new AdminApiError("server"), false],
+    ["55000", new AdminApiError("server", "55000"), false],
+    ["forbidden", new AdminApiError("forbidden"), false],
+  ])(
+    "a %s failure reports to the connection only when it is a connection error",
+    async (_n, e, reported) => {
+      server.shifts = [shift(1)];
+      await mount(url(1));
+      // The badge probe stays healthy, so only reportError can show the offline message.
+      server.errors["rpc/recalculate_shift"] = e;
+      await press("Recalculate");
+      expect(!!screen.queryByText(OFFLINE_MESSAGE)).toBe(reported);
+      // Offline replaces the screen with the message; any other failure keeps the alert.
+      expect(!!screen.queryByText("Could not recalculate this shift")).toBe(
+        !reported,
+      );
+    },
+  );
+
+  it("an open shift has no Recalculate button and sends no request", async () => {
+    server.shifts = [shift(1, { closed_at: null, cash_variance: null })];
+    await mount(url(1));
+    expect(screen.queryByRole("button", { name: "Recalculate" })).toBeNull();
+    expect(screen.queryByText("Recalculating...")).toBeNull();
+    expect(screen.queryByText("Totals updated")).toBeNull();
+    expect(rpcRequests()).toEqual([]);
+  });
+
+  it("the shifts list has no Recalculate button", async () => {
+    server.shifts = [shift(1)];
+    await mount();
+    expect(screen.queryByText("Recalculate")).toBeNull();
+  });
+
+  it("while pending the button is disabled and a second press sends nothing", async () => {
+    server.shifts = [shift(1)];
+    server.recalc = [totals()];
+    const g = gate();
+    server.holds.push({ match: /^rpc\/recalculate_shift/, promise: g.promise });
+    await mount(url(1));
+    const b = screen.getByRole("button", { name: "Recalculate" });
+    await act(async () => {
+      fireEvent.press(b);
+      fireEvent.press(b);
+    });
+    await settle();
+    const busy = screen.getByRole("button", { name: "Recalculating..." });
+    expect(busy.props.accessibilityState.disabled).toBe(true);
+    await act(async () => {
+      fireEvent.press(busy);
+    });
+    expect(rpcRequests()).toHaveLength(1);
+    g.release();
+    await settle();
+    expect(screen.getByRole("button", { name: "Recalculate" })).toBeTruthy();
+    expect(rpcRequests()).toHaveLength(1);
+  });
+
+  it("pressing again or coming back removes the old message", async () => {
+    server.shifts = [shift(1)];
+    server.recalc = [totals()];
+    await mount("/admin/shifts");
+    await openFromList(1);
+    await press("Recalculate");
+    expect(screen.getByText("Totals updated")).toBeTruthy();
+    server.recalc = [same];
+    await press("Recalculate");
+    expect(screen.queryByText("Totals updated")).toBeNull();
+    expect(screen.getByText("Totals are already up to date")).toBeTruthy();
+    await press("Back");
+    await openFromList(1);
+    expect(screen.queryByText("Totals are already up to date")).toBeNull();
+    expect(screen.queryByText("Totals updated")).toBeNull();
+  });
+
+  it("an answer arriving after the Admin moved to another shift is ignored", async () => {
+    server.shifts = [shift(1), shift(2, { opened_at: at(11, 8) })];
+    server.recalc = [totals()];
+    const g = gate();
+    server.holds.push({ match: /^rpc\/recalculate_shift/, promise: g.promise });
+    await mount("/admin/shifts");
+    await openFromList(1);
+    await press("Recalculate");
+    await press("Back");
+    await openFromList(2);
+    const before = [salesReads(), counts()];
+    g.release();
+    await settle();
+    expect(screen.queryByText("Totals updated")).toBeNull();
+    expect(screen.queryByText("Could not recalculate this shift")).toBeNull();
+    expect(card().getAllByText("GHS 250.00")).toHaveLength(2);
+    expect(card().queryByText("Updated after close")).toBeNull();
+    expect(screen.getByRole("button", { name: "Recalculate" })).toBeTruthy();
+    expect([salesReads(), counts()]).toEqual(before);
   });
 });

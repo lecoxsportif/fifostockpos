@@ -247,3 +247,33 @@ export function refundView(r: Raw, index: number): RefundView {
     value: value ?? UNAVAILABLE,
   };
 }
+
+export const RECALCULATE_PATH = "rpc/recalculate_shift";
+
+/** The answer of `recalculate_shift`: the stored totals in pesewas and whether they changed. */
+export interface Recalculated {
+  expected_cash: number;
+  cash_variance: number;
+  card_total: number;
+  mobile_money_total: number;
+  changed: boolean;
+}
+
+/** An array of one row with whole-number totals and a boolean `changed`; else `bad_response`. */
+export function parseRecalculated(body: string): Recalculated {
+  const rows = parseArray(body);
+  const d = rows.length === 1 ? asObject(rows[0]) : null;
+  if (!d) throw bad();
+  const whole = (v: unknown): number => {
+    if (typeof v !== "number" || !Number.isSafeInteger(v)) throw bad();
+    return v;
+  };
+  if (typeof d.changed !== "boolean") throw bad();
+  return {
+    expected_cash: whole(d.expected_cash),
+    cash_variance: whole(d.cash_variance),
+    card_total: whole(d.card_total),
+    mobile_money_total: whole(d.mobile_money_total),
+    changed: d.changed,
+  };
+}

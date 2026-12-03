@@ -17,11 +17,13 @@ import {
   salesPath,
   shiftPath,
   type Raw,
+  type Recalculated,
   type RefundView,
   type SaleView,
 } from "./model";
 import { Field, ShiftCard } from "./ShiftCard";
 import { usePaged, type Paged } from "./usePaged";
+import { useRecalculate } from "./useRecalculate";
 
 const isConnectionError = (e: unknown) =>
   e instanceof AdminApiError && (e.kind === "offline" || e.kind === "timeout");
@@ -54,6 +56,34 @@ function ShiftBody({ id }: { id: string }) {
   const gen = useRef(0);
   const reportRef = useRef(reportError);
   reportRef.current = reportError;
+  // Bumped when a recalculation changed the totals: the lists read page 1 again.
+  const [reloads, setReloads] = useState(0);
+
+  const recalc = useRecalculate({
+    shiftId: id,
+    onChanged: (t: Recalculated) => {
+      setState((cur) =>
+        cur.phase === "ready"
+          ? {
+              phase: "ready",
+              shift: {
+                ...cur.shift,
+                data: {
+                  ...cur.shift.data,
+                  expected_cash: t.expected_cash,
+                  cash_variance: t.cash_variance,
+                  card_total: t.card_total,
+                  mobile_money_total: t.mobile_money_total,
+                  // Marks the shift "Updated after close"; the screen shows no time.
+                  recalculated_at: new Date().toISOString(),
+                },
+              },
+            }
+          : cur,
+      );
+      setReloads((n) => n + 1);
+    },
+  });
 
   const load = async () => {
     const mine = ++gen.current;
@@ -74,6 +104,7 @@ function ShiftBody({ id }: { id: string }) {
 
   useEffect(() => {
     setState({ phase: "loading" });
+    setReloads(0);
     void loadRef.current();
     return () => {
       gen.current++;
@@ -104,9 +135,36 @@ function ShiftBody({ id }: { id: string }) {
     return <Text>This shift could not be found</Text>;
   return (
     <View style={styles.gap}>
-      <ShiftCard testID="shift-detail" data={state.shift.data} />
-      <SalesSection shiftId={id} />
-      <RefundsSection shift={state.shift} />
+      <ShiftCard testID="shift-detail" data={state.shift.data}>
+        {state.shift.data.closed_at === null ? null : (
+          <View style={styles.gap}>
+            {recalc.outcome === "changed" ? (
+              <Text accessibilityLiveRegion="polite">Totals updated</Text>
+            ) : null}
+            {recalc.outcome === "unchanged" ? (
+              <Text accessibilityLiveRegion="polite">
+                Totals are already up to date
+              </Text>
+            ) : null}
+            {recalc.outcome === "failed" ? (
+              <Alert>Could not recalculate this shift</Alert>
+            ) : null}
+            <Button
+              title={
+                recalc.busy
+                  ? "Recalculating..."
+                  : recalc.outcome === "failed"
+                    ? "Retry"
+                    : "Recalculate"
+              }
+              disabled={recalc.busy}
+              onPress={recalc.run}
+            />
+          </View>
+        )}
+      </ShiftCard>
+      <SalesSection shiftId={id} reloads={reloads} />
+      <RefundsSection shift={state.shift} reloads={reloads} />
     </View>
   );
 }
@@ -167,10 +225,16 @@ function Section<T>({
   );
 }
 
-function SalesSection({ shiftId }: { shiftId: string }) {
+function SalesSection({
+  shiftId,
+  reloads,
+}: {
+  shiftId: string;
+  reloads: number;
+}) {
   const { reportError } = useAdminConnection();
   const paged = usePaged<Raw>({
-    resetKey: shiftId,
+    resetKey: `${shiftId}#${reloads}`,
     pageSize: SHIFT_DETAIL_PAGE_SIZE,
     reportError,
     fetchPage: async (offset) => {
@@ -211,14 +275,14 @@ function SaleCard({ sale }: { sale: SaleView }) {
   );
 }
 
-function RefundsSection({ shift }: { shift: Raw }) {
+function RefundsSection({ shift, reloads }: { shift: Raw; reloads: number }) {
   const { reportError } = useAdminConnection();
   const d = shift.data;
   const shiftId = shift.id ?? "";
   // The opened time of the cashier's next shift ends this shift's refunds (shift_totals, #15).
   const until = useRef<string | null | undefined>(undefined);
   const paged = usePaged<Raw>({
-    resetKey: shiftId,
+    resetKey: `${shiftId}#${reloads}`,
     pageSize: SHIFT_DETAIL_PAGE_SIZE,
     reportError,
     fetchPage: async (offset) => {
